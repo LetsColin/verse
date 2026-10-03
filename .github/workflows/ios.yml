@@ -16,6 +16,8 @@ on:
       - "package-lock.json"
       - "capacitor.config.json"
       - "vite.ios.config.ts"
+      - "scripts/ci-*"
+      - "electron/mobile-server.cjs"
       - ".github/workflows/ios.yml"
 
 permissions:
@@ -46,7 +48,7 @@ jobs:
       - name: Web-Teil bauen und ins Xcode-Projekt kopieren
         env:
           VERSE_BUILD: ${{ github.run_number }}
-          VERSE_NOTES: ${{ github.event.head_commit.message }}
+          VERSE_NOTES: Neue Version von Verse
         run: npm run build:ios
 
       - name: Xcode-Build (unsigniert)
@@ -69,25 +71,42 @@ jobs:
             build | tail -n 80
           test -d build/ios/Build/Products/Release-iphoneos/App.app
 
-      - name: IPA packen
+      - name: Simulator-Build (zum Testen auf dem Mac)
         run: |
-          mkdir -p out/Payload
+          xcodebuild             -project ios/App/App.xcodeproj             -scheme App             -configuration Debug             -sdk iphonesimulator             -destination 'generic/platform=iOS Simulator'             -derivedDataPath build/ios-sim             MARKETING_VERSION="$VERSION"             CURRENT_PROJECT_VERSION="${{ github.run_number }}"             ONLY_ACTIVE_ARCH=NO             CODE_SIGN_STYLE=Manual             CODE_SIGN_IDENTITY="-"             DEVELOPMENT_TEAM=""             build | tail -n 30
+          test -d build/ios-sim/Build/Products/Debug-iphonesimulator/App.app
+
+      - name: Dateien packen
+        run: |
+          mkdir -p out/Payload out/sim
           cp -R build/ios/Build/Products/Release-iphoneos/App.app out/Payload/
+          cp -R build/ios-sim/Build/Products/Debug-iphonesimulator/App.app out/sim/Verse.app
           cd out
           zip -qry "Verse-${VERSION}-${{ github.run_number }}.ipa" Payload
           cp "Verse-${VERSION}-${{ github.run_number }}.ipa" Verse.ipa
+          (cd sim && zip -qry "../Verse-Simulator-${VERSION}-${{ github.run_number }}.zip" Verse.app)
           ls -la
 
       - uses: actions/upload-artifact@v4
         with:
           name: Verse-${{ env.VERSION }}-${{ github.run_number }}
-          path: out/Verse.ipa
+          path: |
+            out/Verse.ipa
+            out/Verse-Simulator-*.zip
 
       - name: Release anlegen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "ios-${VERSION}-${{ github.run_number }}" \
-            "out/Verse-${VERSION}-${{ github.run_number }}.ipa" \
-            --title "Verse fürs iPhone ${VERSION} (Build ${{ github.run_number }})" \
-            --notes "Datei herunterladen und in Verse am PC unter Einstellungen → Handy → „Verse-App installieren“ auswählen."
+          gh release create "ios-${VERSION}-${{ github.run_number }}"             "out/Verse-${VERSION}-${{ github.run_number }}.ipa"             "out/Verse-Simulator-${VERSION}-${{ github.run_number }}.zip"             --title "Verse fürs iPhone ${VERSION} (Build ${{ github.run_number }})"             --notes "iPhone: die .ipa in Verse am PC unter Einstellungen → Handy → „Verse-App installieren“ auswählen. Mac-Simulator: die Simulator-.zip entpacken und Verse.app auf das simulierte iPhone ziehen."
+
+      # Automatischer Test: im iPhone-Simulator starten, koppeln, neu starten (Screenshots als Artefakt)
+      - name: Test im iPhone-Simulator
+        continue-on-error: true
+        run: bash scripts/ci-sim-test.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Simulator-Test-${{ github.run_number }}
+          path: ci-out
