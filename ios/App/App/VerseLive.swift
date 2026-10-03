@@ -106,14 +106,35 @@ struct VerseShortcuts: AppShortcutsProvider {
 
 // MARK: - Live-Aktivität
 
-/// Hält die Live-Aktivität „Jetzt läuft“ aktuell (inkl. aktueller Lyrics-Zeile)
+/// Hält die Live-Aktivität „Jetzt läuft“ aktuell (Cover, aktuelle Lyrics-Zeile, Pegel zur Musik)
 final class LiveActivityController {
     var enabled = true
     var showLyrics = true
+    /// Pegel-Balken bewegen sich zur Musik
+    var animateLevels = true {
+        didSet { refreshMeter() }
+    }
+    /// liefert die aktuellen Pegel (0…1 je Band)
+    var levelsProvider: (() -> [Double])?
+
+    private struct Snapshot {
+        var songId: String
+        var title: String
+        var artist: String
+        var playing: Bool
+        var elapsed: Double
+        var duration: Double
+        var at: Date
+        var tint: String
+        var art: Data?
+    }
+
     private var lyricsId = ""
     private var lines: [(t: Double, text: String)] = []
     private var lyricTimer: Timer?
-    private var last: (title: String, artist: String, playing: Bool, elapsed: Double, duration: Double, lyric: String, tint: String)?
+    private var meterTimer: Timer?
+    private var now: Snapshot?
+    private var lastSent: Any?
     private var activityRef: Any?
 
     func setLyrics(id: String, lines: [(Double, String)]) {
@@ -130,43 +151,69 @@ final class LiveActivityController {
         return text
     }
 
-    private func nextLineTime(after position: Double) -> Double? {
-        lines.first { $0.t > position + 0.15 }?.t
+    private func position() -> Double {
+        guard let n = now else { return 0 }
+        return n.playing ? n.elapsed + Date().timeIntervalSince(n.at) : n.elapsed
     }
 
-    /// Vom Player bei jeder Änderung (Song, Play/Pause, Spulen) aufgerufen
-    func update(songId: String?, title: String, artist: String, playing: Bool, elapsed: Double, duration: Double, tint: String) {
-        lyricTimer?.invalidate()
-        lyricTimer = nil
+    /// Vom Player bei jeder Änderung (Song, Play/Pause, Spulen, Cover geladen) aufgerufen
+    func update(songId: String?, title: String, artist: String, playing: Bool, elapsed: Double, duration: Double, tint: String, art: Data?) {
         guard enabled, let songId = songId else {
             end()
             return
         }
-        let lyric = currentLine(songId: songId, at: elapsed)
-        push(title: title, artist: artist, playing: playing, elapsed: elapsed, duration: duration, lyric: lyric, tint: tint)
-        // nächste Lyrics-Zeile vormerken
-        guard playing, showLyrics, songId == lyricsId, let next = nextLineTime(after: elapsed) else { return }
-        let wait = max(0.8, next - elapsed)
-        let started = Date()
-        lyricTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
-            self?.update(songId: songId, title: title, artist: artist, playing: true, elapsed: elapsed + Date().timeIntervalSince(started), duration: duration, tint: tint)
+        // gleicher Stand wie bisher (nur erneut gemeldet) → nichts schicken
+        if let old = now, old.songId == songId, old.title == title, old.artist == artist, old.playing == playing, old.tint == tint,
+           old.art == art, abs(old.duration - duration) < 0.5, abs(position() - elapsed) < 0.6 {
+            refreshMeter()
+            return
         }
-        if let t = lyricTimer { RunLoop.main.add(t, forMode: .common) }
+        now = Snapshot(songId: songId, title: title, artist: artist, playing: playing, elapsed: elapsed, duration: duration, at: Date(), tint: tint, art: art)
+        send(force: true)
+        scheduleLyric()
+        refreshMeter()
     }
 
-    private func push(title: String, artist: String, playing: Bool, elapsed: Double, duration: Double, lyric: String, tint: String) {
-        #if canImport(ActivityKit)
-        guard #available(iOS 16.2, *) else { return }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        // Unveränderte Zustände nicht erneut senden (Position wird in der Aktivität selbst weitergezählt)
-        if let l = last, l.title == title, l.artist == artist, l.playing == playing, l.lyric == lyric, l.tint == tint, abs(l.duration - duration) < 0.5 {
-            let expected = playing ? l.elapsed : l.elapsed
-            if !playing && abs(expected - elapsed) < 0.5 { return }
+    /// nächste Lyrics-Zeile vormerken
+    private func scheduleLyric() {
+        lyricTimer?.invalidate()
+        lyricTimer = nil
+        guard let n = now, n.playing, showLyrics, n.songId == lyricsId else { return }
+        let pos = position()
+        guard let next = lines.first(where: { $0.t > pos + 0.15 })?.t else { return }
+        let timer = Timer(timeInterval: max(0.3, next - pos), repeats: false) { [weak self] _ in
+            self?.send(force: false)
+            self?.scheduleLyric()
         }
-        last = (title, artist, playing, elapsed, duration, lyric, tint)
+        RunLoop.main.add(timer, forMode: .common)
+        lyricTimer = timer
+    }
+
+    /// Während der Wiedergabe alle 0,5 s die Pegel schicken
+    private func refreshMeter() {
+        let want = enabled && animateLevels && (now?.playing ?? false) && levelsProvider != nil
+        if want, meterTimer == nil {
+            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.send(force: false) }
+            RunLoop.main.add(timer, forMode: .common)
+            meterTimer = timer
+        } else if !want {
+            meterTimer?.invalidate()
+            meterTimer = nil
+        }
+    }
+
+    private func send(force: Bool) {
+        #if canImport(ActivityKit)
+        guard #available(iOS 16.2, *), let n = now else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let levels = n.playing && animateLevels ? (levelsProvider?() ?? []) : []
         let state = VerseActivityAttributes.ContentState(
-            title: title, artist: artist, playing: playing, elapsed: elapsed, duration: duration, at: Date(), lyric: lyric, tint: tint
+            title: n.title, artist: n.artist, playing: n.playing, elapsed: n.elapsed, duration: n.duration, at: n.at,
+            lyric: currentLine(songId: n.songId, at: position()), tint: n.tint, levels: levels, art: n.art
         )
+        // Unveränderte Zustände nicht erneut senden (die Position zählt die Aktivität selbst weiter)
+        if !force, let last = lastSent as? VerseActivityAttributes.ContentState, last == state { return }
+        lastSent = state
         let content = ActivityContent(state: state, staleDate: nil)
         if let activity = activityRef as? Activity<VerseActivityAttributes>, activity.activityState == .active {
             Task { await activity.update(content) }
@@ -187,7 +234,10 @@ final class LiveActivityController {
     func end() {
         lyricTimer?.invalidate()
         lyricTimer = nil
-        last = nil
+        meterTimer?.invalidate()
+        meterTimer = nil
+        now = nil
+        lastSent = nil
         #if canImport(ActivityKit)
         guard #available(iOS 16.2, *) else { return }
         let list = Activity<VerseActivityAttributes>.activities
@@ -197,6 +247,26 @@ final class LiveActivityController {
         }
         #endif
     }
+}
+
+/// Kleines Cover für die Live-Aktivität (alle Daten zusammen dürfen höchstens 4 KB groß sein)
+func liveThumbnail(of image: UIImage) -> Data? {
+    let src = image.size
+    guard src.width > 0, src.height > 0 else { return nil }
+    for (side, quality) in [(84.0, 0.62), (72.0, 0.55), (64.0, 0.45), (52.0, 0.4)] {
+        let size = CGSize(width: side, height: side)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        // quadratisch ausschneiden (wie „aspect fill“)
+        let scale = max(side / src.width, side / src.height)
+        let drawn = CGSize(width: src.width * scale, height: src.height * scale)
+        let img = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(x: (side - drawn.width) / 2, y: (side - drawn.height) / 2, width: drawn.width, height: drawn.height))
+        }
+        if let data = img.jpegData(compressionQuality: quality), data.count <= 1900 { return data }
+    }
+    return nil
 }
 
 /// Mittlere Farbe eines Covers als Hex (für die Live-Aktivität)

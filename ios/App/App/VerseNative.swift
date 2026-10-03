@@ -68,6 +68,8 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "takePlayLog", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showAirPlayPicker", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setAirPlayButton", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getRoute", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getPaths", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "list", returnType: CAPPluginReturnPromise),
@@ -107,6 +109,10 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
     private var lastTick = CACurrentMediaTime()
     private var artwork: (key: String, art: MPMediaItemArtwork)?
     private var routePicker: AVRoutePickerView?
+    /// echter AirPlay-Knopf, unsichtbar über dem Knopf der Oberfläche
+    private var airPlayButton: AVRoutePickerView?
+    /// kleines Cover für die Live-Aktivität
+    private var liveArt: (key: String, data: Data?)?
 
     private let downloads: URLSession = {
         let cfg = URLSessionConfiguration.default
@@ -158,6 +164,8 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         nc.addObserver(self, selector: #selector(itemFailed(_:)), name: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil)
         nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         nc.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+        live.levelsProvider = { AudioMeter.shared.read() }
 
         setupRemoteCommands()
     }
@@ -507,9 +515,11 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setLiveActivity(_ call: CAPPluginCall) {
         let enabled = call.getBool("enabled") ?? true
         let lyrics = call.getBool("lyrics") ?? true
+        let levels = call.getBool("levels") ?? true
         DispatchQueue.main.async {
             self.live.enabled = enabled
             self.live.showLyrics = lyrics
+            self.live.animateLevels = levels
             if enabled { self.updateLive() } else { self.live.end() }
             call.resolve()
         }
@@ -534,9 +544,10 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let q = items[index]
+        let art = liveArt?.key == q.artwork ? liveArt?.data : nil
         live.update(
             songId: cur.songId, title: q.title, artist: q.artist,
-            playing: player.timeControlStatus != .paused, elapsed: currentSeconds(), duration: currentDuration(), tint: artworkTint
+            playing: player.timeControlStatus != .paused, elapsed: currentSeconds(), duration: currentDuration(), tint: artworkTint, art: art
         )
     }
 
@@ -773,10 +784,12 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
             guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return }
             let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             let tint = averageColorHex(of: image)
+            let thumb = liveThumbnail(of: image)
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.artwork = (key, art)
                 self.artworkTint = tint
+                self.liveArt = (key, thumb)
                 if self.index >= 0, self.index < self.items.count, self.items[self.index].artwork == key { self.updateNowPlaying() }
             }
         }
@@ -818,6 +831,63 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
             _ = press(picker)
             call.resolve()
         }
+    }
+
+    /// Der echte AirPlay-Knopf von iOS liegt durchsichtig genau über dem Knopf im Player:
+    /// Tippen öffnet die Ausgabeauswahl direkt am Knopf – wie in Apple Music.
+    @objc func setAirPlayButton(_ call: CAPPluginCall) {
+        let visible = call.getBool("visible") ?? false
+        let frame = CGRect(
+            x: call.getDouble("x") ?? 0, y: call.getDouble("y") ?? 0,
+            width: call.getDouble("width") ?? 44, height: call.getDouble("height") ?? 44
+        )
+        DispatchQueue.main.async {
+            guard visible, frame.width > 0, let host = self.bridge?.viewController?.view else {
+                self.airPlayButton?.isHidden = true
+                call.resolve()
+                return
+            }
+            let picker = self.airPlayButton ?? {
+                let p = AVRoutePickerView()
+                p.tintColor = .clear
+                p.activeTintColor = .clear
+                p.backgroundColor = .clear
+                p.prioritizesVideoDevices = false
+                return p
+            }()
+            self.airPlayButton = picker
+            if picker.superview !== host { host.addSubview(picker) }
+            picker.frame = frame
+            picker.isHidden = false
+            host.bringSubviewToFront(picker)
+            call.resolve()
+        }
+    }
+
+    // MARK: - Tonausgabe
+
+    private func routeInfo() -> [String: Any] {
+        guard let out = AVAudioSession.sharedInstance().currentRoute.outputs.first else {
+            return ["name": "iPhone", "kind": "speaker"]
+        }
+        let kind: String
+        switch out.portType {
+        case .builtInSpeaker, .builtInReceiver: kind = "speaker"
+        case .headphones, .usbAudio: kind = "headphones"
+        case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: kind = "bluetooth"
+        case .airPlay: kind = "airplay"
+        case .carAudio: kind = "car"
+        default: kind = "other"
+        }
+        return ["name": kind == "speaker" ? "iPhone" : out.portName, "kind": kind]
+    }
+
+    @objc func getRoute(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { call.resolve(self.routeInfo()) }
+    }
+
+    @objc private func routeChanged(_ note: Notification) {
+        DispatchQueue.main.async { self.notifyListeners("route", data: self.routeInfo()) }
     }
 
     // MARK: - Dateien

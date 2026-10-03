@@ -32,9 +32,9 @@ import { parseLyric } from "../utils/lyric.ts";
 import { api, coverUrl, remoteCoverUrl, streamExt, streamUrl } from "./api.ts";
 import { downloadedAtom, localCoverPath, localSongs } from "./downloads.ts";
 import { lyricsGet, lyricsPut, type StoredLyrics } from "./mdb.ts";
-import { type NativeQueueItem, type NativeState, nativeMode, VerseNative } from "./native.ts";
+import { type AudioRoute, type NativeQueueItem, type NativeState, nativeMode, VerseNative } from "./native.ts";
 import { connectionAtom, type MSong, mobileStore, recordPlay, songMapAtom, streamQualityAtom } from "./store.ts";
-import { crossfadeAtom, eqAtom, liveActivityEnabledAtom, liveActivityLyricsAtom } from "./features.ts";
+import { crossfadeAtom, eqAtom, liveActivityEnabledAtom, liveActivityLevelsAtom, liveActivityLyricsAtom } from "./features.ts";
 
 export const queueAtom = atom<MSong[]>([]);
 export const queueIndexAtom = atom(-1);
@@ -42,6 +42,8 @@ export const currentSongAtom = atom((get) => get(queueAtom)[get(queueIndexAtom)]
 /** Aktionsmenü (… / langes Drücken) für einen Song */
 export const songMenuAtom = atom<MSong | null>(null);
 export const queueSheetOpenAtom = atom(false);
+/** Wohin der Ton gerade geht (für den AirPlay-Knopf im Player) */
+export const audioRouteAtom = atom<AudioRoute>({ name: "iPhone", kind: "speaker" });
 
 const STATE_KEY = "verse-m.queue";
 const store = mobileStore;
@@ -152,6 +154,28 @@ abstract class BasePlayer {
 
 	jumpTo(index: number) {
 		this.loadIndex(index, true);
+	}
+
+	/** Song in der Warteschlange verschieben (Ziehen in „Als Nächstes“) */
+	move(from: number, to: number) {
+		const q = [...store.get(queueAtom)];
+		const cur = store.get(queueIndexAtom);
+		if (from === to || from === cur || to <= cur || from < 0 || from >= q.length) return;
+		const [song] = q.splice(from, 1);
+		q.splice(Math.min(to, q.length), 0, song);
+		store.set(queueAtom, q);
+		this.queueChanged();
+		this.saveState();
+	}
+
+	/** Alles nach dem aktuellen Song entfernen */
+	clearUpcoming() {
+		const cur = store.get(queueIndexAtom);
+		const q = store.get(queueAtom);
+		if (cur < 0 || cur >= q.length - 1) return;
+		store.set(queueAtom, q.slice(0, cur + 1));
+		this.queueChanged();
+		this.saveState();
 	}
 
 	removeAt(index: number) {
@@ -523,11 +547,21 @@ class NativePlayer extends BasePlayer {
 		};
 		const applyCrossfade = () => VerseNative.setCrossfade({ seconds: store.get(crossfadeAtom) }).catch(() => {});
 		const applyLive = () =>
-			VerseNative.setLiveActivity({ enabled: store.get(liveActivityEnabledAtom), lyrics: store.get(liveActivityLyricsAtom) }).catch(() => {});
+			VerseNative.setLiveActivity({
+				enabled: store.get(liveActivityEnabledAtom),
+				lyrics: store.get(liveActivityLyricsAtom),
+				levels: store.get(liveActivityLevelsAtom),
+			}).catch(() => {});
 		store.sub(eqAtom, applyEq);
 		store.sub(crossfadeAtom, applyCrossfade);
 		store.sub(liveActivityEnabledAtom, applyLive);
 		store.sub(liveActivityLyricsAtom, applyLive);
+		store.sub(liveActivityLevelsAtom, applyLive);
+		// Tonausgabe (AirPods, AirPlay …) für den Knopf im Player
+		VerseNative.addListener("route", (r) => store.set(audioRouteAtom, r));
+		VerseNative.getRoute()
+			.then((r) => store.set(audioRouteAtom, r))
+			.catch(() => {});
 		// Lyrics-Zeilen für die Live-Aktivität
 		store.sub(musicLyricLinesAtom, () => {
 			const id = store.get(musicIdAtom);

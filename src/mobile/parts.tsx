@@ -1,20 +1,28 @@
 import {
+	hideLyricViewAtom,
 	isLyricPageOpenedAtom,
+	isShuffleActiveAtom,
+	musicCoverAtom,
 	musicDurationAtom,
 	musicPlayingAtom,
 	musicPlayingPositionAtom,
 	PrebuiltLyricPlayer,
+	RepeatMode,
+	repeatModeAtom,
+	VerticalCoverLayout,
+	verticalCoverLayoutAtom,
 } from "@applemusic-like-lyrics/react-full";
 import classNames from "classnames";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { type FC, type ReactNode, useEffect, useRef, useState } from "react";
 import { coverUrl } from "./api.ts";
 import { downloadedAtom } from "./downloads.ts";
-import { swipeGesturesAtom } from "./features.ts";
+import { immersiveCoverAtom, lyricsCoverBgAtom, swipeGesturesAtom } from "./features.ts";
 import { haptic } from "./haptics.ts";
 import { Icon } from "./icons.tsx";
 import { navigate } from "./nav.ts";
-import { currentSongAtom, player, queueAtom, queueIndexAtom, queueSheetOpenAtom, songMenuAtom } from "./player.ts";
+import { isRealApp, VerseNative } from "./native.ts";
+import { audioRouteAtom, currentSongAtom, player, queueAtom, queueIndexAtom, queueSheetOpenAtom, songMenuAtom } from "./player.ts";
 import { addToPlaylist, createPlaylist, libraryAtom, type MSong, removeFromPlaylist, songMapAtom, toggleFavorite } from "./store.ts";
 
 export { Icon } from "./icons.tsx";
@@ -125,7 +133,11 @@ export const SongRow: FC<{ song: MSong; onPlay: () => void; playlistId?: number 
 			if (s.armed < 0) player.addToQueue(song);
 			if (s.armed) haptic("success");
 		}
-		if (wrapRef.current) wrapRef.current.dataset.armed = "";
+		if (wrapRef.current) {
+			const wrap = wrapRef.current;
+			wrap.dataset.armed = "";
+			if (s.mode === "h") setTimeout(() => (wrap.dataset.side = ""), 450);
+		}
 		// nach einem Wischen nicht zusätzlich abspielen
 		if (s.moved) setTimeout(() => (g.current = null), 0);
 		else g.current = null;
@@ -195,7 +207,13 @@ export const SongRow: FC<{ song: MSong; onPlay: () => void; playlistId?: number 
 // Unteres Blatt (zum Schließen nach unten ziehen)
 // ---------------------------------------------------------------------------
 
-export const Sheet: FC<{ open: boolean; onClose: () => void; children: ReactNode; tall?: boolean }> = ({ open, onClose, children, tall }) => {
+export const Sheet: FC<{ open: boolean; onClose: () => void; children: ReactNode; tall?: boolean; className?: string }> = ({
+	open,
+	onClose,
+	children,
+	tall,
+	className,
+}) => {
 	const [visible, setVisible] = useState(open);
 	const [shown, setShown] = useState(false);
 	const sheetRef = useRef<HTMLDivElement>(null);
@@ -237,7 +255,7 @@ export const Sheet: FC<{ open: boolean; onClose: () => void; children: ReactNode
 		<div className={classNames("m-sheet-wrap", shown && "open")} onClick={onClose}>
 			<div
 				ref={sheetRef}
-				className={classNames("m-sheet", tall && "tall")}
+				className={classNames("m-sheet", tall && "tall", className)}
 				onClick={(e) => e.stopPropagation()}
 				onTouchStart={start}
 				onTouchMove={move}
@@ -381,51 +399,240 @@ const AddToPlaylistSheet: FC = () => {
 };
 
 // ---------------------------------------------------------------------------
-// Warteschlange
+// Warteschlange (ziehen = sortieren, nach links wischen = entfernen)
 // ---------------------------------------------------------------------------
+
+const fmtTotal = (sec: number) => {
+	const m = Math.round(sec / 60);
+	return m >= 60 ? `${Math.floor(m / 60)} Std. ${m % 60} Min.` : `${m} Min.`;
+};
+
+type RowDrag = { from: number; y: number; target: number; h: number; rows: HTMLElement[] };
+
+const QueueRow: FC<{
+	song: MSong;
+	i: number;
+	onJump: () => void;
+	onRemove: () => void;
+	onGrip: (e: React.TouchEvent, i: number) => void;
+}> = ({ song, i, onJump, onRemove, onGrip }) => {
+	const ref = useRef<HTMLDivElement>(null);
+	const g = useRef<{ x: number; y: number; dx: number; mode: "?" | "h" | "v" } | null>(null);
+	return (
+		<div
+			ref={ref}
+			className="m-queue-row"
+			style={{ "--i": Math.min(i, 14) } as React.CSSProperties}
+			onClick={() => {
+				if (g.current?.mode === "h") return;
+				haptic("light");
+				onJump();
+			}}
+			onTouchStart={(e) => {
+				g.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, mode: "?" };
+			}}
+			onTouchMove={(e) => {
+				const s = g.current;
+				const el = ref.current;
+				if (!s || !el) return;
+				const dx = e.touches[0].clientX - s.x;
+				const dy = e.touches[0].clientY - s.y;
+				if (s.mode === "?" && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) s.mode = Math.abs(dx) > Math.abs(dy) * 1.3 && dx < 0 ? "h" : "v";
+				if (s.mode !== "h") return;
+				e.stopPropagation();
+				s.dx = Math.min(0, dx);
+				el.style.transition = "none";
+				el.style.transform = `translateX(${s.dx}px)`;
+				el.dataset.armed = s.dx < -90 ? "1" : "";
+			}}
+			onTouchEnd={() => {
+				const s = g.current;
+				const el = ref.current;
+				if (!s || !el) return;
+				if (s.mode === "h") {
+					el.style.transition = "";
+					if (s.dx < -90) {
+						haptic("medium");
+						el.classList.add("removing");
+						setTimeout(onRemove, 260);
+					} else el.style.transform = "";
+				}
+				setTimeout(() => (g.current = null), 0);
+			}}
+		>
+			<div className="m-queue-row-inner">
+				<Cover song={song} size={46} radius={8} />
+				<div className="m-song-meta">
+					<div className="m-song-title">{song.name}</div>
+					<div className="m-song-sub">{song.artists}</div>
+				</div>
+				<div
+					className="m-queue-grip"
+					onTouchStart={(e) => {
+						e.stopPropagation();
+						onGrip(e, i);
+					}}
+					onClick={(e) => e.stopPropagation()}
+				>
+					<Icon name="grip" size={20} />
+				</div>
+			</div>
+			<div className="m-queue-remove">
+				<Icon name="trash" size={20} />
+			</div>
+		</div>
+	);
+};
 
 export const QueueSheet: FC = () => {
 	const [open, setOpen] = useAtom(queueSheetOpenAtom);
 	const queue = useAtomValue(queueAtom);
 	const index = useAtomValue(queueIndexAtom);
+	const playing = useAtomValue(musicPlayingAtom);
+	const shuffle = useAtomValue(isShuffleActiveAtom);
+	const [repeat, setRepeat] = useAtom(repeatModeAtom);
+	const cover = useAtomValue(musicCoverAtom);
 	const listRef = useRef<HTMLDivElement>(null);
+	const drag = useRef<RowDrag | null>(null);
+	const current = queue[index];
+	const upcoming = queue.slice(index + 1, index + 201);
+	const rest = queue.length - index - 1 - upcoming.length;
+	const total = queue.slice(index + 1).reduce((n, s) => n + s.duration, 0);
+
+	// gleiche Songs mehrfach in der Liste → stabile Schlüssel je Vorkommen (Zeilen behalten beim Sortieren ihr Element)
+	const seen = new Map<string, number>();
+	const keys = upcoming.map((s) => {
+		const n = (seen.get(s.id) ?? 0) + 1;
+		seen.set(s.id, n);
+		return `${s.id}#${n}`;
+	});
+
 	useEffect(() => {
-		if (open) setTimeout(() => listRef.current?.querySelector(".active")?.scrollIntoView({ block: "center" }), 60);
+		if (open) listRef.current?.scrollTo(0, 0);
 	}, [open]);
-	const upcoming = queue.slice(index, index + 200);
+
+	const startDrag = (e: React.TouchEvent, from: number) => {
+		const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>(".m-queue-row") ?? []);
+		const el = rows[from];
+		if (!el) return;
+		haptic("medium");
+		drag.current = { from, y: e.touches[0].clientY, target: from, h: el.offsetHeight, rows };
+		el.classList.add("lifted");
+		for (const r of rows) if (r !== el) r.style.transition = "transform 0.22s var(--spring)";
+	};
+	const moveDrag = (e: React.TouchEvent) => {
+		const d = drag.current;
+		if (!d) return;
+		e.stopPropagation();
+		const dy = e.touches[0].clientY - d.y;
+		const target = Math.max(0, Math.min(d.rows.length - 1, d.from + Math.round(dy / d.h)));
+		d.rows[d.from].style.transform = `translateY(${dy}px) scale(1.03)`;
+		if (target !== d.target) {
+			d.target = target;
+			haptic("select");
+			d.rows.forEach((r, j) => {
+				if (j === d.from) return;
+				const shift = d.from < j && j <= target ? -d.h : target <= j && j < d.from ? d.h : 0;
+				r.style.transform = shift ? `translateY(${shift}px)` : "";
+			});
+		}
+	};
+	const endDrag = () => {
+		const d = drag.current;
+		if (!d) return;
+		drag.current = null;
+		for (const r of d.rows) {
+			r.style.transition = "none";
+			r.style.transform = "";
+			r.classList.remove("lifted");
+		}
+		requestAnimationFrame(() => {
+			for (const r of d.rows) r.style.transition = "";
+		});
+		if (d.target !== d.from) {
+			haptic("light");
+			player.move(index + 1 + d.from, index + 1 + d.target);
+		}
+	};
+
 	return (
-		<Sheet open={open} onClose={() => setOpen(false)} tall>
-			<div className="m-sheet-title">Als Nächstes</div>
-			<div className="m-sheet-list" ref={listRef}>
-				{upcoming.map((s, i) => (
-					<div
-						key={`${s.id}-${index + i}`}
-						className={classNames("m-song", i === 0 && "active")}
+		<Sheet open={open} onClose={() => setOpen(false)} tall className="m-queue">
+			<div className="m-queue-bg" aria-hidden>
+				{cover && <img src={cover} alt="" />}
+			</div>
+			{current && (
+				<div className="m-queue-now">
+					<div className="m-song-cover">
+						<Cover song={current} size={58} radius={10} />
+						<div className={classNames("m-eq-bars", playing && "on")}>
+							<i />
+							<i />
+							<i />
+						</div>
+					</div>
+					<div className="m-song-meta">
+						<div className="m-queue-label">Läuft gerade</div>
+						<div className="m-song-title">{current.name}</div>
+						<div className="m-song-sub">{current.artists}</div>
+					</div>
+				</div>
+			)}
+			<div className="m-queue-modes">
+				<button
+					type="button"
+					className={classNames("m-queue-chip", shuffle && "on")}
+					onClick={() => {
+						haptic("light");
+						player.setShuffle(!shuffle);
+					}}
+				>
+					<Icon name="shuffle" size={18} />
+					<span>Zufall</span>
+				</button>
+				<button
+					type="button"
+					className={classNames("m-queue-chip", repeat !== RepeatMode.Off && "on")}
+					onClick={() => {
+						haptic("light");
+						setRepeat(repeat === RepeatMode.Off ? RepeatMode.All : repeat === RepeatMode.All ? RepeatMode.One : RepeatMode.Off);
+						setTimeout(() => player.saveState(), 0);
+					}}
+				>
+					<Icon name={repeat === RepeatMode.One ? "repeatOne" : "repeat"} size={18} />
+					<span>{repeat === RepeatMode.One ? "Song wiederholen" : "Wiederholen"}</span>
+				</button>
+			</div>
+			<div className="m-queue-head">
+				<div>
+					<div className="m-queue-title">Als Nächstes</div>
+					<div className="m-queue-sub">{upcoming.length ? `${upcoming.length + rest} Songs · ${fmtTotal(total)}` : "Nichts mehr in der Warteschlange"}</div>
+				</div>
+				{upcoming.length > 0 && (
+					<button
+						type="button"
+						className="m-queue-clear"
 						onClick={() => {
-							haptic("light");
-							player.jumpTo(index + i);
+							haptic("medium");
+							player.clearUpcoming();
 						}}
 					>
-						<Cover song={s} size={44} />
-						<div className="m-song-meta">
-							<div className="m-song-title">{s.name}</div>
-							<div className="m-song-sub">{s.artists}</div>
-						</div>
-						{i > 0 && (
-							<button
-								type="button"
-								className="m-icon-btn"
-								onClick={(e) => {
-									e.stopPropagation();
-									player.removeAt(index + i);
-								}}
-							>
-								<Icon name="close" size={18} />
-							</button>
-						)}
-					</div>
+						Leeren
+					</button>
+				)}
+			</div>
+			<div className="m-sheet-list m-queue-list" ref={listRef} onTouchMove={moveDrag} onTouchEnd={endDrag} onTouchCancel={endDrag}>
+				{upcoming.map((s, i) => (
+					<QueueRow
+						key={keys[i]}
+						song={s}
+						i={i}
+						onJump={() => player.jumpTo(index + 1 + i)}
+						onRemove={() => player.removeAt(index + 1 + i)}
+						onGrip={startDrag}
+					/>
 				))}
-				{queue.length - index > 200 && <div className="m-muted" style={{ padding: 12 }}>… und {queue.length - index - 200} weitere</div>}
+				{rest > 0 && <div className="m-queue-hint">… und {rest} weitere</div>}
+				{upcoming.length > 1 && <div className="m-queue-hint">≡ ziehen zum Sortieren · nach links wischen zum Entfernen</div>}
 			</div>
 		</Sheet>
 	);
@@ -541,30 +748,95 @@ export const PlayerFavorite: FC = () => {
 // Vollbild-Player (AMLL)
 // ---------------------------------------------------------------------------
 
+/** Lyrics-Ansicht: großes, weichgezeichnetes Cover als Hintergrund (wie Apple Music) */
+const LyricCoverBackground: FC = () => {
+	const cover = useAtomValue(musicCoverAtom);
+	const hideLyric = useAtomValue(hideLyricViewAtom);
+	const enabled = useAtomValue(lyricsCoverBgAtom);
+	// alte Ebene bleibt kurz liegen, die neue blendet darüber ein
+	const [layers, setLayers] = useState<string[]>([]);
+	useEffect(() => {
+		if (cover) setLayers((l) => (l[l.length - 1] === cover ? l : [...l.slice(-1), cover]));
+	}, [cover]);
+	if (!enabled) return null;
+	return (
+		<div className={classNames("m-lyric-bg", !hideLyric && cover && "on")} aria-hidden>
+			{layers.map((url) => (
+				<img key={url} src={url} alt="" decoding="async" />
+			))}
+		</div>
+	);
+};
+
+const ROUTE_ICON: Record<string, string> = { headphones: "headphones", bluetooth: "headphones", airplay: "speaker", car: "car", other: "speaker" };
+
 export const PlayerOverlay: FC = () => {
 	const [opened, setOpened] = useAtom(isLyricPageOpenedAtom);
-	const setQueueOpen = useSetAtom(queueSheetOpenAtom);
+	const [queueOpen, setQueueOpen] = useAtom(queueSheetOpenAtom);
+	const menuSong = useAtomValue(songMenuAtom);
+	const hideLyric = useAtomValue(hideLyricViewAtom);
+	const immersive = useAtomValue(immersiveCoverAtom);
+	const setCoverLayout = useSetAtom(verticalCoverLayoutAtom);
+	const route = useAtomValue(audioRouteAtom);
 	const wrapRef = useRef<HTMLDivElement>(null);
 	const [mounted, setMounted] = useState(false);
+	const [airplay, setAirplay] = useState<DOMRect | null>(null);
 	const drag = useRef<{ y: number; dy: number; t: number } | null>(null);
+	const placeRef = useRef<() => void>(() => {});
 
 	useEffect(() => {
 		if (opened) setMounted(true);
 		document.body.toggleAttribute("data-amll-lyrics-open", opened);
 	}, [opened]);
 
-	// Listen-Knopf → Warteschlange, AirPlay-Knopf → iOS-Ausgabeauswahl
+	// großes Cover über den ganzen Bildschirm
+	useEffect(() => setCoverLayout(immersive ? VerticalCoverLayout.ForceImmersive : VerticalCoverLayout.ForceNormal), [immersive, setCoverLayout]);
+
+	// Listen-Knopf → Warteschlange, AirPlay-Knopf → iOS-Ausgabeauswahl (falls der echte Knopf noch nicht liegt)
 	useEffect(() => {
 		const el = wrapRef.current;
 		if (!el) return;
 		const onClick = (e: MouseEvent) => {
 			const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-amll-button]");
-			if (btn?.dataset.amllButton === "playlist") setQueueOpen(true);
+			if (btn?.dataset.amllButton === "playlist") {
+				haptic("light");
+				setQueueOpen(true);
+			}
 			if (btn?.dataset.amllButton === "airplay") player.showAirPlay();
 		};
 		el.addEventListener("click", onClick);
 		return () => el.removeEventListener("click", onClick);
 	}, [setQueueOpen]);
+
+	// Den echten AirPlay-Knopf von iOS genau über den Knopf der Oberfläche legen (wie in Apple Music)
+	const showAirplay = opened && hideLyric && !queueOpen && !menuSong;
+	useEffect(() => {
+		if (!showAirplay) {
+			setAirplay(null);
+			if (isRealApp) VerseNative.setAirPlayButton({ visible: false }).catch(() => {});
+			return;
+		}
+		const place = () => {
+			const btn = wrapRef.current?.querySelector<HTMLElement>('[data-amll-button="airplay"]');
+			if (!btn || drag.current) return;
+			const r = btn.getBoundingClientRect();
+			if (!r.width) return;
+			setAirplay(r);
+			if (isRealApp) VerseNative.setAirPlayButton({ visible: true, x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => {});
+		};
+		placeRef.current = place;
+		// erst nach der Einblend-Animation messen
+		const timers = [window.setTimeout(place, 80), window.setTimeout(place, 650)];
+		const ro = new ResizeObserver(place);
+		if (wrapRef.current) ro.observe(wrapRef.current);
+		window.addEventListener("resize", place);
+		return () => {
+			for (const t of timers) clearTimeout(t);
+			ro.disconnect();
+			window.removeEventListener("resize", place);
+			placeRef.current = () => {};
+		};
+	}, [showAirplay]);
 
 	const close = () => {
 		haptic("light");
@@ -580,6 +852,7 @@ export const PlayerOverlay: FC = () => {
 	const onTouchMove = (e: React.TouchEvent) => {
 		if (!drag.current || !wrapRef.current) return;
 		const dy = Math.max(0, e.touches[0].clientY - drag.current.y);
+		if (dy > 8 && drag.current.dy <= 8 && isRealApp) VerseNative.setAirPlayButton({ visible: false }).catch(() => {});
 		drag.current.dy = dy;
 		if (dy > 8) {
 			wrapRef.current.style.transition = "none";
@@ -594,20 +867,30 @@ export const PlayerOverlay: FC = () => {
 		wrapRef.current.style.transform = "";
 		drag.current = null;
 		if (dy > 130 || fast) close();
+		else if (dy > 8) setTimeout(() => placeRef.current(), 560);
 	};
 
+	const external = route.kind !== "speaker";
 	return (
 		<div
 			ref={wrapRef}
-			className={classNames("m-player", opened && "opened")}
+			className={classNames("m-player", opened && "opened", external && "route-ext")}
 			onTouchStartCapture={onTouchStart}
 			onTouchMoveCapture={onTouchMove}
 			onTouchEndCapture={onTouchEnd}
 		>
-			<button type="button" className="m-player-close" onClick={close} aria-label="Schließen">
-				<Icon name="chevronDown" size={22} stroke={2.4} />
-			</button>
 			{mounted && <PrebuiltLyricPlayer style={{ width: "100%", height: "100%" }} />}
+			<LyricCoverBackground />
+			{airplay && external && (
+				<>
+					<div className="m-route-icon" style={{ left: airplay.left, top: airplay.top, width: airplay.width, height: airplay.height }}>
+						<Icon name={ROUTE_ICON[route.kind] ?? "airplay"} size={Math.round(airplay.width * 0.5)} />
+					</div>
+					<div className="m-route-name" style={{ left: airplay.left + airplay.width / 2, top: airplay.bottom - 2 }}>
+						{route.name}
+					</div>
+				</>
+			)}
 		</div>
 	);
 };

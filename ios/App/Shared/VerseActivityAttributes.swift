@@ -18,6 +18,10 @@ struct VerseActivityAttributes: ActivityAttributes {
         var lyric: String
         /// Farbe passend zum Cover, z. B. "#E93D82"
         var tint: String
+        /// Pegel 0…1 in 5 Frequenzbereichen (leer = Ruhe)
+        var levels: [Double] = []
+        /// kleines Cover als JPEG (die Erweiterung darf keine Dateien der App lesen)
+        var art: Data? = nil
     }
 
     var appName: String = "Verse"

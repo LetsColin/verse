@@ -36,21 +36,65 @@ private struct Progress: View {
     }
 }
 
+/// Pegel-Balken (mittig, wachsen nach oben und unten – wie das Wellen-Symbol von Apple Music)
+@available(iOS 16.2, *)
+private struct LevelBars: View {
+    let levels: [Double]
+    let playing: Bool
+    let color: Color
+    var height: CGFloat = 14
+    var barWidth: CGFloat = 3
+
+    /// Ruhebild, falls (noch) keine Pegel da sind
+    private static let idle: [Double] = [0.4, 0.7, 1, 0.65, 0.35]
+
+    private func level(_ i: Int) -> Double {
+        guard playing else { return 0.2 }
+        let v = i < levels.count ? levels[i] : LevelBars.idle[i]
+        return max(0.18, min(1, v))
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: barWidth * 0.75) {
+            ForEach(0..<5, id: \.self) { i in
+                Capsule(style: .continuous)
+                    .fill(color)
+                    .frame(width: barWidth, height: max(barWidth, height * CGFloat(level(i))))
+            }
+        }
+        .frame(height: height)
+        .animation(.easeInOut(duration: 0.45), value: levels)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: playing)
+    }
+}
+
+/// Cover aus den Daten der Aktivität (sonst eine Farbfläche mit Wellen-Symbol)
 @available(iOS 16.2, *)
 private struct Artwork: View {
+    let art: Data?
     let tint: String
     let playing: Bool
     var size: CGFloat = 52
+    var radius: CGFloat? = nil
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: tint), Color(hex: tint).opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            Image(systemName: playing ? "waveform" : "pause.fill")
-                .font(.system(size: size * 0.42, weight: .bold))
-                .foregroundColor(.white)
+        let r = radius ?? size * 0.22
+        Group {
+            if let art = art, let image = UIImage(data: art) {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                ZStack {
+                    LinearGradient(colors: [Color(hex: tint), Color(hex: tint).opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Image(systemName: playing ? "waveform" : "pause.fill")
+                        .font(.system(size: size * 0.42, weight: .bold))
+                        .foregroundColor(.white)
+                }
+            }
         }
         .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: r, style: .continuous))
     }
 }
 
@@ -61,7 +105,7 @@ private struct LockScreenView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Artwork(tint: state.tint, playing: state.playing)
+                Artwork(art: state.art, tint: state.tint, playing: state.playing)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(state.title)
                         .font(.system(size: 16, weight: .bold))
@@ -72,9 +116,7 @@ private struct LockScreenView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Text("Verse")
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundColor(Color(hex: state.tint))
+                LevelBars(levels: state.levels, playing: state.playing, color: Color(hex: state.tint), height: 22, barWidth: 4)
             }
             if !state.lyric.isEmpty {
                 Text(state.lyric)
@@ -99,13 +141,18 @@ struct VerseLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Artwork(tint: context.state.tint, playing: context.state.playing, size: 44)
+                    Artwork(art: context.state.art, tint: context.state.tint, playing: context.state.playing, size: 52, radius: 12)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    LevelBars(levels: context.state.levels, playing: context.state.playing, color: Color(hex: context.state.tint), height: 24, barWidth: 4)
+                        .frame(maxHeight: .infinity)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(context.state.title).font(.system(size: 15, weight: .bold)).lineLimit(1)
                         Text(context.state.artist).font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -116,13 +163,14 @@ struct VerseLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: context.state.playing ? "waveform" : "pause.fill")
-                    .foregroundColor(Color(hex: context.state.tint))
+                LevelBars(levels: context.state.levels, playing: context.state.playing, color: Color(hex: context.state.tint), height: 14, barWidth: 3)
+                    .padding(.leading, 2)
             } compactTrailing: {
-                Text(context.state.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).frame(maxWidth: 70)
+                Artwork(art: context.state.art, tint: context.state.tint, playing: context.state.playing, size: 23, radius: 6)
             } minimal: {
-                Image(systemName: "waveform").foregroundColor(Color(hex: context.state.tint))
+                Artwork(art: context.state.art, tint: context.state.tint, playing: context.state.playing, size: 22, radius: 11)
             }
+            .keylineTint(Color(hex: context.state.tint))
         }
     }
 }

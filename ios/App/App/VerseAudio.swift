@@ -35,6 +35,56 @@ final class EqualizerSettings {
     }
 }
 
+/// Pegel für die Live-Aktivität: Energie in 5 Frequenzbereichen (Bass … Höhen).
+/// Der Audio-Thread sammelt, der Haupt-Thread holt alle ~0,5 s den Stand ab.
+final class AudioMeter {
+    static let shared = AudioMeter()
+    static let bands = 5
+
+    private let lock = NSLock()
+    private var sums = [Double](repeating: 0, count: AudioMeter.bands)
+    private var frames = 0
+    /// zuletzt erreichte Spitzenwerte (fallen langsam ab) → Balken passen sich jedem Song an
+    private var peaks = [Double](repeating: 1e-4, count: AudioMeter.bands)
+    private var totalPeak = 1e-4
+
+    /// Audio-Thread: blockiert nie; klappt das Sperren nicht, sammelt der Aufrufer einfach weiter
+    func tryAdd(_ local: inout [Double], frames n: inout Int) {
+        guard n > 0, lock.try() else { return }
+        for i in 0..<AudioMeter.bands {
+            sums[i] += local[i]
+            local[i] = 0
+        }
+        frames += n
+        n = 0
+        lock.unlock()
+    }
+
+    /// Haupt-Thread: Werte 0…1 je Band (leer, wenn gerade nichts läuft)
+    func read() -> [Double] {
+        lock.lock()
+        let s = sums
+        let n = frames
+        for i in 0..<AudioMeter.bands { sums[i] = 0 }
+        frames = 0
+        lock.unlock()
+        guard n > 0 else { return [] }
+        var rms = [Double](repeating: 0, count: AudioMeter.bands)
+        var total = 0.0
+        for i in 0..<AudioMeter.bands {
+            rms[i] = (s[i] / Double(n)).squareRoot()
+            total += rms[i]
+            peaks[i] = max(rms[i], peaks[i] * 0.985, 1e-4)
+        }
+        totalPeak = max(total, totalPeak * 0.985, 1e-4)
+        let loud = total / totalPeak
+        return rms.enumerated().map { i, v in
+            let rel = pow(v / peaks[i], 0.85)
+            return (min(1, max(0.08, rel * 0.6 + loud * 0.4)) * 100).rounded() / 100
+        }
+    }
+}
+
 /// Biquad-Filter (Formeln nach R. Bristow-Johnson)
 private struct Biquad {
     var b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0
@@ -86,6 +136,11 @@ final class EqualizerTapState {
     var enabled = false
     var gain: Float = 1
     private var filters: [Biquad] = []
+    // Pegel: einfache Tiefpässe teilen das Signal in 5 Bereiche
+    private var meterCoef = [Double](repeating: 0, count: 4)
+    private var meterLp = [Double](repeating: 0, count: 4)
+    private var meterSums = [Double](repeating: 0, count: AudioMeter.bands)
+    private var meterFrames = 0
     /// z1, z2 je Kanal und Filter
     private var z: [Double] = []
     private var channels = 0
@@ -94,6 +149,45 @@ final class EqualizerTapState {
         sampleRate = format.mSampleRate > 0 ? format.mSampleRate : 44100
         isFloat = (format.mFormatFlags & kAudioFormatFlagIsFloat) != 0 && format.mBitsPerChannel == 32
         version = -1
+        meterCoef = [120.0, 500.0, 2000.0, 6000.0].map { 1 - exp(-2 * Double.pi * $0 / sampleRate) }
+    }
+
+    /// Erster Kanal → Energie je Frequenzbereich aufsummieren
+    private func meter(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int) {
+        guard let first = buffers.first, let raw = first.mData else { return }
+        let data = raw.assumingMemoryBound(to: Float.self)
+        let nch = max(1, Int(first.mNumberChannels))
+        let count = min(frames, Int(first.mDataByteSize) / (MemoryLayout<Float>.size * nch))
+        var l0 = meterLp[0], l1 = meterLp[1], l2 = meterLp[2], l3 = meterLp[3]
+        let c0 = meterCoef[0], c1 = meterCoef[1], c2 = meterCoef[2], c3 = meterCoef[3]
+        var s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0, s4 = 0.0
+        var i = 0
+        for _ in 0..<count {
+            let x = Double(data[i])
+            l0 += c0 * (x - l0)
+            l1 += c1 * (x - l1)
+            l2 += c2 * (x - l2)
+            l3 += c3 * (x - l3)
+            let b1 = l1 - l0, b2 = l2 - l1, b3 = l3 - l2, b4 = x - l3
+            s0 += l0 * l0
+            s1 += b1 * b1
+            s2 += b2 * b2
+            s3 += b3 * b3
+            s4 += b4 * b4
+            i += nch
+        }
+        // ohne neues Array (im Audio-Thread nichts anlegen)
+        meterLp[0] = abs(l0) < 1e-15 ? 0 : l0
+        meterLp[1] = abs(l1) < 1e-15 ? 0 : l1
+        meterLp[2] = abs(l2) < 1e-15 ? 0 : l2
+        meterLp[3] = abs(l3) < 1e-15 ? 0 : l3
+        meterSums[0] += s0
+        meterSums[1] += s1
+        meterSums[2] += s2
+        meterSums[3] += s3
+        meterSums[4] += s4
+        meterFrames += count
+        AudioMeter.shared.tryAdd(&meterSums, frames: &meterFrames)
     }
 
     private func refresh() {
@@ -112,7 +206,9 @@ final class EqualizerTapState {
 
     func process(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int) {
         refresh()
-        guard enabled, isFloat, frames > 0 else { return }
+        guard isFloat, frames > 0 else { return }
+        if meterCoef[0] > 0 { meter(buffers, frames: frames) }
+        guard enabled else { return }
         // Kanäle zählen (getrennte Puffer oder verschachtelt)
         var total = 0
         for b in buffers { total += Int(b.mNumberChannels) }

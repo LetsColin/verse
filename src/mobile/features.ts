@@ -17,6 +17,12 @@ export const handoffEnabledAtom = flag("handoff");
 /** Live-Aktivität auf dem Sperrbildschirm (mit aktueller Lyrics-Zeile) */
 export const liveActivityEnabledAtom = flag("liveActivity");
 export const liveActivityLyricsAtom = flag("liveActivityLyrics");
+/** Pegel in der Live-Aktivität bewegt sich zur Musik */
+export const liveActivityLevelsAtom = flag("liveActivityLevels");
+/** Player: großes Cover über den ganzen Bildschirm (wie Apple Music) */
+export const immersiveCoverAtom = flag("immersiveCover");
+/** Lyrics-Ansicht: Cover als Hintergrund */
+export const lyricsCoverBgAtom = flag("lyricsCoverBg");
 
 export interface MobileEq {
 	enabled: boolean;
@@ -42,6 +48,9 @@ export const FEATURE_ATOMS = [
 	["handoff", handoffEnabledAtom],
 	["liveActivity", liveActivityEnabledAtom],
 	["liveActivityLyrics", liveActivityLyricsAtom],
+	["liveActivityLevels", liveActivityLevelsAtom],
+	["immersiveCover", immersiveCoverAtom],
+	["lyricsCoverBg", lyricsCoverBgAtom],
 	["eq", eqAtom],
 	["crossfade", crossfadeAtom],
 ] as const;

@@ -28,19 +28,9 @@ import {
 	serverNameAtom,
 	smoothAnimationsAtom,
 } from "./store.ts";
+import { heroTopAtom, useDarkMode } from "./ui.tsx";
 import { DownloadsView, HomeView, PairView, SearchView, SettingsView, SongListView } from "./views.tsx";
 import { EqualizerView, QuizView, RecapView } from "./views2.tsx";
-
-function useDarkMode() {
-	const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
-	useEffect(() => {
-		const mq = matchMedia("(prefers-color-scheme: dark)");
-		const on = () => setDark(mq.matches);
-		mq.addEventListener("change", on);
-		return () => mq.removeEventListener("change", on);
-	}, []);
-	return dark;
-}
 
 const TABS: { id: Tab; icon: string; label: string }[] = [
 	{ id: "home", icon: "home", label: "Start" },
@@ -97,6 +87,7 @@ export const MobileApp: FC = () => {
 	const smooth = useAtomValue(smoothAnimationsAtom);
 	const coverVars = useCoverColorVars(dark);
 	const lyricsOpen = useAtomValue(isLyricPageOpenedAtom);
+	const heroTop = useAtomValue(heroTopAtom);
 
 	useEffect(() => {
 		boot();
@@ -104,8 +95,8 @@ export const MobileApp: FC = () => {
 	useEffect(() => setFrameLimit(smooth ? 120 : 60), [smooth]);
 	// Uhrzeit/Akku oben: hell auf dunklem Grund (dunkles Design oder Lyrics-Seite)
 	useEffect(() => {
-		if (isRealApp) StatusBar.setStyle({ style: dark || lyricsOpen ? Style.Dark : Style.Light }).catch(() => {});
-	}, [dark, lyricsOpen]);
+		if (isRealApp) StatusBar.setStyle({ style: dark || lyricsOpen || heroTop ? Style.Dark : Style.Light }).catch(() => {});
+	}, [dark, lyricsOpen, heroTop]);
 	// neue Bibliothek → Infos der Songs in der Warteschlange aktualisieren
 	useEffect(() => player.refreshSongs(), [lib]);
 

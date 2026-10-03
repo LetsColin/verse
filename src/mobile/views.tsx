@@ -1,10 +1,11 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import classNames from "classnames";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { type FC, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type FC, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { matchScore, splitArtists } from "../utils/search.ts";
-import { pair, playlistCoverUrl } from "./api.ts";
+import { coverUrl, pair, playlistCoverUrl } from "./api.ts";
+import { coverColor, gradientColor, heroPalette } from "./colors.ts";
 import { activeServerAtom, appBuildAtom, forgetServer, pairWithPin, pcAppBuildAtom, reconnect } from "./connection.ts";
 import {
 	downloadedAtom,
@@ -20,8 +21,11 @@ import {
 	eqAtom,
 	handoffEnabledAtom,
 	hapticsAtom,
+	immersiveCoverAtom,
 	liveActivityEnabledAtom,
+	liveActivityLevelsAtom,
 	liveActivityLyricsAtom,
+	lyricsCoverBgAtom,
 	quizEnabledAtom,
 	recapEnabledAtom,
 	songOfDayEnabledAtom,
@@ -48,7 +52,7 @@ import {
 	songMapAtom,
 	streamQualityAtom,
 } from "./store.ts";
-import { Group, PageHeader, Row, Segment, Switch, SwitchRow } from "./ui.tsx";
+import { Group, PageHeader, Row, Segment, Switch, SwitchRow, useDarkMode } from "./ui.tsx";
 
 export { PageHeader } from "./ui.tsx";
 
@@ -297,16 +301,20 @@ export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
 	const progress = useAtomValue(downloadProgressAtom);
 	const [filter, setFilter] = useState("");
 
-	const { title, songs, cover, glow, offlineKey, playlistId } = useMemo(() => {
+	// Breite des großen Covers (ganze Bildschirmbreite)
+	const W = Math.min(window.innerWidth, 640);
+	const { title, songs, cover, colorFrom, offlineKey, playlistId } = useMemo(() => {
 		const all = lib?.songs ?? [];
 		if (view.kind === "playlist") {
 			const pl = lib?.playlists.find((p) => p.id === view.id);
 			const list = (pl?.songIds ?? []).map((id) => map.get(id)).filter((s): s is MSong => !!s);
+			const custom = pl ? playlistCoverUrl(pl) : "";
+			const first = list.find((s) => s.coverV);
 			return {
 				title: pl?.name ?? "Playlist",
 				songs: list,
-				cover: pl ? <MosaicCover songIds={pl.songIds} size={230} radius={18} custom={playlistCoverUrl(pl) || undefined} /> : null,
-				glow: list.find((s) => s.coverV),
+				cover: pl ? <MosaicCover songIds={pl.songIds} size={W} radius={0} custom={custom || undefined} /> : null,
+				colorFrom: custom || coverUrl(first, 160),
 				offlineKey: view.id as number | "fav",
 				playlistId: view.id,
 			};
@@ -317,25 +325,68 @@ export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
 				title: s.name,
 				songs: s.pick(all),
 				cover: (
-					<div className="m-tile-art big" style={{ background: s.gradient }}>
-						<Icon name={s.icon} size={86} stroke={1.8} />
+					<div className="m-tile-art hero" style={{ background: s.gradient }}>
+						<Icon name={s.icon} size={W * 0.34} stroke={1.6} />
 					</div>
 				),
-				glow: undefined,
+				colorFrom: s.gradient,
 				offlineKey: view.id === "fav" ? ("fav" as const) : null,
 				playlistId: undefined,
 			};
 		}
-		if (view.kind === "artist") {
-			const n = view.name.toLowerCase();
-			const list = all.filter((s) => splitArtists(s.artists).some((a) => a.toLowerCase() === n));
-			const c = list.find((s) => s.coverV);
-			return { title: view.name, songs: list, cover: <Cover song={c} size={230} radius={115} />, glow: c, offlineKey: null, playlistId: undefined };
-		}
-		const list = all.filter((s) => s.album === view.name);
+		const list =
+			view.kind === "artist"
+				? all.filter((s) => splitArtists(s.artists).some((a) => a.toLowerCase() === view.name.toLowerCase()))
+				: all.filter((s) => s.album === view.name);
 		const c = list.find((s) => s.coverV);
-		return { title: view.name, songs: list, cover: <Cover song={c} size={230} radius={18} />, glow: c, offlineKey: null, playlistId: undefined };
-	}, [view, lib, map]);
+		return {
+			title: view.name,
+			songs: list,
+			cover: <Cover song={c} size={W} radius={0} px={600} />,
+			colorFrom: coverUrl(c, 160),
+			offlineKey: null,
+			playlistId: undefined,
+		};
+	}, [view, lib, map, W]);
+
+	// Farbe des Covers → sauberer Verlauf unter dem Bild
+	const dark = useDarkMode();
+	const [rgb, setRgb] = useState<[number, number, number] | null>(null);
+	useEffect(() => {
+		if (colorFrom.startsWith("linear-gradient")) {
+			setRgb(gradientColor(colorFrom));
+			return;
+		}
+		let cancelled = false;
+		coverColor(colorFrom).then((c) => !cancelled && setRgb(c));
+		return () => {
+			cancelled = true;
+		};
+	}, [colorFrom]);
+	const palette = heroPalette(rgb, dark);
+
+	// Kopfbereich beginnt hinter der (durchsichtigen) Leiste ganz oben
+	const [navH, setNavH] = useState(0);
+	useLayoutEffect(() => {
+		const nav = document.querySelector<HTMLElement>(".m-hero-page .m-navbar");
+		if (nav) setNavH(nav.offsetHeight);
+	}, []);
+
+	// Cover bewegt sich langsamer als die Liste und dehnt sich beim Herunterziehen (statt einer Lücke oben)
+	const artRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const scroller = document.querySelector<HTMLElement>(".m-scroll");
+		const art = artRef.current;
+		if (!scroller || !art) return;
+		const on = () => {
+			const st = scroller.scrollTop;
+			if (st < 0) art.style.transform = `translateY(${st}px) scale(${1 + -st / W})`;
+			else if (st < W) art.style.transform = `translateY(${st * 0.4}px)`;
+		};
+		on();
+		scroller.addEventListener("scroll", on, { passive: true });
+		return () => scroller.removeEventListener("scroll", on);
+	}, [W]);
 
 	const shown = useMemo(() => {
 		if (!filter.trim()) return songs;
@@ -359,24 +410,29 @@ export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
 	const total = songs.reduce((n, s) => n + s.duration, 0);
 
 	return (
-		<>
-			<PageHeader title={title} back large={false} />
-			<div className="m-hero">
-				{glow && (
-					<div className="m-hero-glow">
-						<Cover song={glow} size={240} px={300} radius={0} />
+		<div className="m-hero-page" style={{ ...palette, "--hero-w": `${W}px` } as CSSProperties}>
+			<PageHeader title={title} back large={false} hero={W - 120} />
+			<div className="m-hero-bg" aria-hidden />
+			<div className="m-hero" style={{ marginTop: -navH }}>
+				<div className="m-hero-art" ref={artRef}>
+					{cover}
+				</div>
+				<div className="m-hero-info">
+					<h2>{title}</h2>
+					<div className="m-hero-sub">
+						{songs.length} Songs · {fmtDuration(total)}
 					</div>
-				)}
-				<div className="m-hero-cover">{cover}</div>
-				<h2>{title}</h2>
-				<div className="m-muted">
-					{songs.length} Songs · {fmtDuration(total)}
 				</div>
 				<div className="m-hero-actions">
-					<button type="button" className="m-btn primary" disabled={!songs.length} onClick={() => player.playList(shown, 0)}>
+					<button type="button" className="m-btn hero-primary" disabled={!songs.length} onClick={() => player.playList(shown, 0)}>
 						<Icon name="play" size={18} /> Abspielen
 					</button>
-					<button type="button" className="m-btn" disabled={!songs.length} onClick={() => player.playList(shown, Math.floor(Math.random() * shown.length), true)}>
+					<button
+						type="button"
+						className="m-btn hero-glass"
+						disabled={!songs.length}
+						onClick={() => player.playList(shown, Math.floor(Math.random() * shown.length), true)}
+					>
 						<Icon name="shuffle" size={18} /> Zufällig
 					</button>
 				</div>
@@ -423,7 +479,7 @@ export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
 					);
 				})}
 			</div>
-		</>
+		</div>
 	);
 };
 
@@ -752,9 +808,14 @@ export const SettingsView: FC = () => {
 					<SwitchRow atom={liveActivityEnabledAtom} icon="lockScreen" color="indigo" label="Live-Aktivität" sub="Song und Fortschritt auf dem Sperrbildschirm" />
 				)}
 				{isRealApp && <SwitchRow atom={liveActivityLyricsAtom} icon="mic" color="red" label="Lyrics in der Live-Aktivität" sub="Aktuelle Zeile mitlesen" />}
+				{isRealApp && (
+					<SwitchRow atom={liveActivityLevelsAtom} icon="wave" color="pink" label="Pegel in der Live-Aktivität" sub="Balken bewegen sich zur Musik" />
+				)}
 			</Group>
 
 			<Group title="Darstellung">
+				<SwitchRow atom={immersiveCoverAtom} icon="sparkles" color="orange" label="Großes Cover im Player" sub="Cover über den ganzen Bildschirm, wie in Apple Music" />
+				<SwitchRow atom={lyricsCoverBgAtom} icon="mic" color="purple" label="Cover hinter den Lyrics" sub="Weichgezeichnetes Cover als Hintergrund" />
 				<Row icon="gauge" color="blue" label="Flüssigere Lyrics (120 Hz)" sub="Aus = 60 Bilder pro Sekunde, schont den Akku" right={<Switch checked={smooth} onChange={setSmooth} />} />
 			</Group>
 

@@ -26,6 +26,12 @@ export interface NativeState {
 	queueLength?: number;
 }
 
+export interface AudioRoute {
+	/** z. B. „AirPods von Colin“ */
+	name: string;
+	kind: "speaker" | "headphones" | "bluetooth" | "airplay" | "car" | "other";
+}
+
 export interface PlayLogEntry {
 	songId: string;
 	time: number;
@@ -44,12 +50,16 @@ export interface VerseNativePlugin {
 	getState(): Promise<NativeState>;
 	takePlayLog(): Promise<{ entries: PlayLogEntry[] }>;
 	showAirPlayPicker(): Promise<void>;
+	/** Echter AirPlay-Knopf von iOS, unsichtbar über dem Knopf der Oberfläche (Position in CSS-Pixeln) */
+	setAirPlayButton(o: { visible: boolean; x?: number; y?: number; width?: number; height?: number }): Promise<void>;
+	/** Aktuelle Tonausgabe (iPhone, Kopfhörer, Bluetooth, AirPlay …) */
+	getRoute(): Promise<AudioRoute>;
 	/** Equalizer: 10 Bänder (31 Hz … 16 kHz) in dB */
 	setEqualizer(o: { enabled: boolean; preamp: number; gains: number[] }): Promise<void>;
 	/** Überblenden in Sekunden (0 = nahtlos) */
 	setCrossfade(o: { seconds: number }): Promise<void>;
 	/** Live-Aktivität auf dem Sperrbildschirm */
-	setLiveActivity(o: { enabled: boolean; lyrics: boolean }): Promise<void>;
+	setLiveActivity(o: { enabled: boolean; lyrics: boolean; levels: boolean }): Promise<void>;
 	/** Lyrics-Zeilen des aktuellen Songs für die Live-Aktivität (Zeit in Sekunden) */
 	setLyrics(o: { id: string; lines: { t: number; text: string }[] }): Promise<void>;
 	/** Befehle von Siri/Kurzbefehlen abholen */
@@ -67,6 +77,7 @@ export interface VerseNativePlugin {
 	addListener(event: "ended", fn: (e: { index: number }) => void): Promise<PluginListenerHandle>;
 	addListener(event: "error", fn: (e: { index: number; id: string; message: string }) => void): Promise<PluginListenerHandle>;
 	addListener(event: "command", fn: () => void): Promise<PluginListenerHandle>;
+	addListener(event: "route", fn: (r: AudioRoute) => void): Promise<PluginListenerHandle>;
 }
 
 const testMode = (() => {

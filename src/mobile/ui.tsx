@@ -1,10 +1,25 @@
 import classNames from "classnames";
-import { type PrimitiveAtom, useAtom, useAtomValue } from "jotai";
+import { atom, type PrimitiveAtom, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { type FC, type ReactNode, useEffect, useState } from "react";
 import { haptic } from "./haptics.ts";
 import { Icon } from "./icons.tsx";
 import { goBack } from "./nav.ts";
 import { connectionAtom } from "./store.ts";
+
+/** Dunkles Design des iPhones */
+export function useDarkMode() {
+	const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
+	useEffect(() => {
+		const mq = matchMedia("(prefers-color-scheme: dark)");
+		const on = () => setDark(mq.matches);
+		mq.addEventListener("change", on);
+		return () => mq.removeEventListener("change", on);
+	}, []);
+	return dark;
+}
+
+/** Oben liegt gerade ein großes Cover → Uhrzeit/Akku hell anzeigen */
+export const heroTopAtom = atom(false);
 
 /** Wie weit die Seite gescrollt ist (für die einklappende Kopfzeile) */
 function useScrolled(threshold: number) {
@@ -44,26 +59,34 @@ const ConnectionPill: FC = () => {
  * Kopf einer Seite: großer Titel, der beim Scrollen in eine schmale Glasleiste übergeht.
  * Mit `back` gibt es oben links „Zurück“.
  */
-export const PageHeader: FC<{ title: string; back?: boolean; right?: ReactNode; sub?: ReactNode; large?: boolean }> = ({
-	title,
-	back,
-	right,
-	sub,
-	large = true,
-}) => {
-	const scrolled = useScrolled(large ? 44 : 8);
+export const PageHeader: FC<{
+	title: string;
+	back?: boolean;
+	right?: ReactNode;
+	sub?: ReactNode;
+	large?: boolean;
+	/** Seite beginnt mit großem Cover: Leiste bleibt durchsichtig, bis so weit gescrollt ist */
+	hero?: number;
+}> = ({ title, back, right, sub, large = true, hero }) => {
+	const scrolled = useScrolled(hero ?? (large ? 44 : 8));
+	const onHero = hero !== undefined && !scrolled;
+	const setHeroTop = useSetAtom(heroTopAtom);
+	useEffect(() => {
+		setHeroTop(onHero);
+		return () => setHeroTop(false);
+	}, [onHero, setHeroTop]);
 	return (
 		<>
-			<div className={classNames("m-navbar", scrolled && "scrolled", back && "with-back")}>
+			<div className={classNames("m-navbar", scrolled && "scrolled", back && "with-back", onHero && "on-hero")}>
 				{back ? (
-					<button type="button" className="m-back" onClick={goBack}>
+					<button type="button" className="m-back" onClick={goBack} aria-label="Zurück">
 						<Icon name="back" size={24} stroke={2.4} />
 						<span>Zurück</span>
 					</button>
 				) : (
 					<span />
 				)}
-				<div className={classNames("m-navbar-title", (scrolled || !large) && "show")}>{title}</div>
+				<div className={classNames("m-navbar-title", (scrolled || (!large && hero === undefined)) && "show")}>{title}</div>
 				<div className="m-navbar-right">{right}</div>
 			</div>
 			{large && (

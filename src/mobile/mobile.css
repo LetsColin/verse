@@ -80,7 +80,6 @@ button:disabled {
 .m-mini,
 .m-navbar.scrolled,
 .m-sheet,
-.m-player-close,
 .m-handoff {
 	-webkit-backdrop-filter: blur(26px) saturate(1.9);
 	backdrop-filter: blur(26px) saturate(1.9);
@@ -819,62 +818,163 @@ body[data-amll-lyrics-open] .m-content {
 	grid-template-columns: 1fr 1fr;
 }
 
-/* ---------- Kopf einer Songliste ---------- */
+/* ---------- Kopf einer Songliste: großes Cover, darunter ein Farbverlauf ---------- */
+.m-hero-page {
+	position: relative;
+}
+.m-hero-bg {
+	position: absolute;
+	left: -16px;
+	right: -16px;
+	top: 0;
+	height: calc(var(--hero-w) + 1300px);
+	z-index: -1;
+	pointer-events: none;
+	background: linear-gradient(
+		180deg,
+		var(--hero) 0,
+		var(--hero) calc(var(--hero-w) + 60px),
+		var(--hero-mid) calc(var(--hero-w) + 520px),
+		var(--m-bg) calc(var(--hero-w) + 1200px)
+	);
+	transition: background 0.6s ease;
+}
 .m-hero {
 	position: relative;
+	margin: 0 -16px;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	text-align: center;
-	gap: 6px;
-	padding: 6px 0 16px;
+	padding-bottom: 14px;
+	/* unten abschneiden (Parallaxe), oben frei lassen (Dehnen beim Herunterziehen) */
+	-webkit-clip-path: inset(-3000px 0 0 0);
+	clip-path: inset(-3000px 0 0 0);
 }
-.m-hero-glow {
-	position: absolute;
-	top: -80px;
-	left: 50%;
-	width: 420px;
-	height: 360px;
-	transform: translateX(-50%);
-	filter: blur(70px) saturate(1.8);
-	opacity: 0.55;
-	pointer-events: none;
-	z-index: 0;
+.m-hero-art {
+	width: 100%;
+	height: var(--hero-w);
+	transform-origin: 50% 0;
+	will-change: transform;
+	-webkit-mask-image: linear-gradient(180deg, #000 0%, #000 52%, rgba(0, 0, 0, 0.55) 78%, transparent 100%);
+	mask-image: linear-gradient(180deg, #000 0%, #000 52%, rgba(0, 0, 0, 0.55) 78%, transparent 100%);
+	animation: m-hero-in 0.7s var(--ease-out) both;
 }
-.m-hero-glow .m-cover {
+.m-hero-art > * {
 	width: 100% !important;
 	height: 100% !important;
-	background: none;
+	border-radius: 0 !important;
 }
-.m-hero > * {
-	position: relative;
+.m-hero-art .m-cover {
+	background: var(--hero);
 }
-.m-hero-cover {
-	margin-bottom: 10px;
-	animation: m-cover-in 0.55s var(--spring) both;
-}
-.m-hero-cover > * {
-	box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32);
-}
-@keyframes m-cover-in {
+@keyframes m-hero-in {
 	from {
 		opacity: 0;
-		transform: scale(0.88);
+		transform: scale(1.06);
 	}
 }
-.m-hero h2 {
+.m-hero-info {
+	position: relative;
+	margin-top: -104px;
+	padding: 0 22px;
+	color: var(--hero-text);
+	max-width: 100%;
+	animation: m-tab 0.5s 0.1s var(--ease-out) both;
+}
+.m-hero-info h2 {
 	margin: 0;
-	font-size: 24px;
+	font-size: 28px;
 	font-weight: 800;
-	letter-spacing: -0.02em;
+	letter-spacing: -0.025em;
+	line-height: 1.15;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.m-hero-sub {
+	color: var(--hero-sub);
+	font-size: 14px;
+	font-weight: 600;
+	margin-top: 4px;
 }
 .m-hero-actions {
 	display: flex;
 	gap: 12px;
 	width: 100%;
-	margin-top: 12px;
+	padding: 16px 20px 0;
+	animation: m-tab 0.5s 0.16s var(--ease-out) both;
 }
 .m-hero-actions .m-btn {
+	flex: 1;
+}
+.m-hero .m-download-toggle {
+	color: var(--hero-sub);
+}
+.m-hero .m-download-toggle.on {
+	color: var(--hero-text);
+}
+.m-hero .m-download-toggle:active {
+	background: var(--hero-glass);
+}
+.m-btn.hero-primary {
+	background: var(--hero-text);
+	color: var(--hero);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.m-btn.hero-glass {
+	background: var(--hero-glass);
+	color: var(--hero-text);
+	-webkit-backdrop-filter: blur(20px) saturate(1.6);
+	backdrop-filter: blur(20px) saturate(1.6);
+}
+.m-tile-art.hero {
+	margin: 0;
+	box-shadow: none;
+	border-radius: 0;
+}
+.m-tile-art.hero::after {
+	background: linear-gradient(160deg, rgba(255, 255, 255, 0.22) 0%, transparent 55%);
+}
+/* Leiste über dem Cover: durchsichtig, „Zurück“ als runder Glas-Knopf */
+.m-navbar.on-hero {
+	background: transparent;
+	border-bottom-color: transparent;
+}
+.m-navbar.on-hero .m-back {
+	width: 36px;
+	height: 36px;
+	justify-content: center;
+	padding: 0;
+	border-radius: 50%;
+	background: rgba(0, 0, 0, 0.26);
+	color: #fff;
+	-webkit-backdrop-filter: blur(18px) saturate(1.6);
+	backdrop-filter: blur(18px) saturate(1.6);
+}
+.m-navbar.on-hero .m-back svg {
+	margin-left: -2px;
+}
+.m-navbar.on-hero .m-back span {
+	display: none;
+}
+/* Songzeilen liegen direkt auf dem Verlauf (nur beim Wischen mit eigenem Grund) */
+.m-hero-page .m-song {
+	background: transparent;
+}
+.m-hero-page .m-swipe[data-side="left"] .m-song,
+.m-hero-page .m-swipe[data-side="right"] .m-song {
+	background: var(--m-bg);
+}
+.m-hero-page .m-song:active {
+	background: color-mix(in srgb, var(--hero-text) 8%, transparent);
+}
+.m-hero-page .m-filter {
+	background: color-mix(in srgb, var(--hero-text) 10%, transparent);
+	color: var(--hero-sub);
+}
+.m-btn {
 	flex: 1;
 }
 .m-btn {
@@ -1386,13 +1486,9 @@ body[data-amll-lyrics-open] .m-content {
 	background: #000;
 	transform: translateY(100%);
 	visibility: hidden;
-	border-radius: 0;
 	transition:
 		transform 0.55s var(--spring),
-		border-radius 0.55s var(--spring),
 		visibility 0s linear 0.55s;
-	padding-top: var(--safe-top);
-	padding-bottom: var(--safe-bottom);
 	overflow: hidden;
 }
 .m-player.opened {
@@ -1402,24 +1498,85 @@ body[data-amll-lyrics-open] .m-content {
 		transform 0.55s var(--spring),
 		visibility 0s;
 }
-.m-player-close {
+/* Hintergrund und Cover reichen bis unter die Statusleiste, die Bedienelemente bleiben im sicheren Bereich */
+.m-player [class*="_verticalLayout"],
+.m-player [class*="_horizontalLayout"] {
+	box-sizing: border-box;
+	padding-top: var(--safe-top);
+	padding-bottom: var(--safe-bottom);
+}
+/* Lyrics-Ansicht: großes, weichgezeichnetes Cover dahinter */
+.m-lyric-bg {
 	position: absolute;
-	top: calc(var(--safe-top) + 8px);
-	left: 14px;
-	z-index: 20;
-	width: 36px;
-	height: 36px;
-	border-radius: 50%;
-	border: none;
-	background: rgba(255, 255, 255, 0.16);
-	color: #fff;
+	inset: 0;
+	z-index: -1;
+	overflow: hidden;
+	opacity: 0;
+	transition: opacity 0.7s ease;
+	pointer-events: none;
+}
+.m-lyric-bg.on {
+	opacity: 1;
+}
+.m-lyric-bg img {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: max(100vh, 100vw);
+	height: max(100vh, 100vw);
+	object-fit: cover;
+	transform: translate(-50%, -50%) scale(1.25);
+	filter: blur(24px) saturate(1.4) brightness(0.56);
+	animation:
+		m-fade-in 0.9s ease both,
+		m-lyric-drift 38s ease-in-out infinite alternate;
+}
+.m-lyric-bg::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(180deg, rgba(0, 0, 0, 0.18) 0%, rgba(0, 0, 0, 0.32) 100%);
+}
+@keyframes m-fade-in {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes m-lyric-drift {
+	from {
+		transform: translate(-50%, -50%) scale(1.25) rotate(0deg);
+	}
+	to {
+		transform: translate(-52%, -47%) scale(1.42) rotate(8deg);
+	}
+}
+/* Tonausgabe (AirPods, AirPlay …): Symbol und Name wie in Apple Music */
+.m-player.route-ext [data-amll-button="airplay"] svg {
+	opacity: 0;
+}
+.m-route-icon {
+	position: absolute;
+	z-index: 30;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	transition: transform 0.2s var(--spring);
+	color: #fff;
+	pointer-events: none;
+	animation: m-fade-in 0.4s ease both;
 }
-.m-player-close:active {
-	transform: scale(0.88);
+.m-route-name {
+	position: absolute;
+	z-index: 30;
+	transform: translateX(-50%);
+	font-size: 11px;
+	font-weight: 600;
+	color: rgba(255, 255, 255, 0.75);
+	white-space: nowrap;
+	max-width: 46vw;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	pointer-events: none;
+	animation: m-fade-in 0.4s ease both;
 }
 .m-player-fav {
 	border: none;
@@ -2131,4 +2288,201 @@ body[data-amll-lyrics-open] .m-content {
 		animation-duration: 0.01ms !important;
 		transition-duration: 0.01ms !important;
 	}
+}
+
+/* ---------- Warteschlange ---------- */
+.m-sheet.m-queue {
+	position: relative;
+	isolation: isolate;
+	overflow: hidden;
+	color: #fff;
+	background: rgba(18, 18, 20, 0.5);
+	border-color: rgba(255, 255, 255, 0.14);
+	padding-bottom: 0;
+}
+.m-queue-bg {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	overflow: hidden;
+	background: #111;
+}
+.m-queue-bg img {
+	position: absolute;
+	inset: -30%;
+	width: 160%;
+	height: 160%;
+	object-fit: cover;
+	filter: blur(40px) saturate(1.6) brightness(0.45);
+	animation: m-fade-in 0.6s ease both;
+}
+.m-queue .m-sheet-grip {
+	background: rgba(255, 255, 255, 0.35);
+}
+.m-queue-now {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 4px 4px 14px;
+}
+.m-queue-now .m-song-cover {
+	position: relative;
+	flex-shrink: 0;
+	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+	border-radius: 10px;
+}
+.m-queue-now .m-eq-bars {
+	border-radius: 10px;
+	padding: 16px 14px;
+}
+.m-queue-label {
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: rgba(255, 255, 255, 0.6);
+	margin-bottom: 2px;
+}
+.m-queue .m-song-title {
+	color: #fff;
+}
+.m-queue .m-song-sub {
+	color: rgba(255, 255, 255, 0.62);
+}
+.m-queue-modes {
+	display: flex;
+	gap: 10px;
+	padding: 0 4px 16px;
+}
+.m-queue-chip {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	height: 40px;
+	border: none;
+	border-radius: 12px;
+	background: rgba(255, 255, 255, 0.12);
+	color: rgba(255, 255, 255, 0.85);
+	font-size: 14.5px;
+	font-weight: 650;
+	transition:
+		background 0.25s,
+		color 0.25s,
+		transform 0.2s var(--spring);
+}
+.m-queue-chip:active {
+	transform: scale(0.95);
+}
+.m-queue-chip.on {
+	background: rgba(255, 255, 255, 0.92);
+	color: #111;
+}
+.m-queue-head {
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	padding: 0 4px 8px;
+	border-bottom: 0.5px solid rgba(255, 255, 255, 0.14);
+}
+.m-queue-title {
+	font-size: 20px;
+	font-weight: 800;
+	letter-spacing: -0.015em;
+}
+.m-queue-sub {
+	font-size: 13px;
+	color: rgba(255, 255, 255, 0.6);
+	margin-top: 1px;
+}
+.m-queue-clear {
+	border: none;
+	background: rgba(255, 255, 255, 0.12);
+	color: #fff;
+	font-size: 14px;
+	font-weight: 650;
+	padding: 7px 14px;
+	border-radius: 999px;
+}
+.m-queue-clear:active {
+	background: rgba(255, 255, 255, 0.22);
+}
+.m-queue-list {
+	overflow-x: hidden;
+	margin: 0 -14px;
+	padding: 4px 0 calc(var(--safe-bottom) + 20px);
+	-webkit-mask-image: linear-gradient(180deg, transparent 0, #000 10px);
+	mask-image: linear-gradient(180deg, transparent 0, #000 10px);
+}
+.m-queue-row {
+	position: relative;
+	transition:
+		transform 0.25s var(--spring),
+		opacity 0.25s,
+		height 0.25s ease,
+		background 0.2s;
+	animation: m-row-in 0.42s var(--ease-out) both;
+	animation-delay: calc(var(--i, 0) * 28ms + 60ms);
+	background: transparent;
+	will-change: transform;
+}
+@keyframes m-row-in {
+	from {
+		opacity: 0;
+		transform: translateY(14px);
+	}
+}
+.m-queue-row-inner {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 7px 14px 7px 18px;
+	position: relative;
+	z-index: 1;
+}
+.m-queue-row:active:not(.lifted) {
+	background: rgba(255, 255, 255, 0.06);
+}
+.m-queue-row.lifted {
+	z-index: 5;
+	transition: none;
+	background: rgba(255, 255, 255, 0.14);
+	border-radius: 14px;
+	box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+	-webkit-backdrop-filter: blur(20px);
+	backdrop-filter: blur(20px);
+}
+.m-queue-row.removing {
+	transform: translateX(-110%) !important;
+	opacity: 0;
+}
+.m-queue-grip {
+	color: rgba(255, 255, 255, 0.45);
+	padding: 10px 4px 10px 12px;
+	touch-action: none;
+	display: flex;
+}
+.m-queue-remove {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 100%;
+	width: 100vw;
+	display: flex;
+	align-items: center;
+	padding-left: 24px;
+	background: #ff3b30;
+	color: #fff;
+	opacity: 0.7;
+	transition: opacity 0.2s;
+}
+.m-queue-row[data-armed="1"] .m-queue-remove {
+	opacity: 1;
+}
+.m-queue-hint {
+	text-align: center;
+	font-size: 12.5px;
+	color: rgba(255, 255, 255, 0.45);
+	padding: 14px 20px 0;
 }
