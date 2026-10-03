@@ -4,7 +4,7 @@ import { Theme } from "@radix-ui/themes";
 import classNames from "classnames";
 import { useAtomValue } from "jotai";
 import { type FC, useEffect, useState } from "react";
-import { ToastContainer } from "react-toastify";
+import { cssTransition, ToastContainer } from "react-toastify";
 import { useCoverColorVars } from "../utils/cover-colors.ts";
 import { setFrameLimit } from "../utils/frame-limit.ts";
 import { pair, pairTokenFromHash } from "./api.ts";
@@ -31,6 +31,9 @@ import {
 import { heroTopAtom, useDarkMode } from "./ui.tsx";
 import { DownloadsView, HomeView, PairView, SearchView, SettingsView, SongListView } from "./views.tsx";
 import { EqualizerView, QuizView, RecapView } from "./views2.tsx";
+
+/** Hinweise gleiten wie iOS-Mitteilungen von oben herein */
+const iosBanner = cssTransition({ enter: "m-toast-in", exit: "m-toast-out", collapseDuration: 260 });
 
 const TABS: { id: Tab; icon: string; label: string }[] = [
 	{ id: "home", icon: "home", label: "Start" },
@@ -162,7 +165,22 @@ export const MobileApp: FC = () => {
 				<PlayerOverlay />
 				<SongMenu />
 				<QueueSheet />
-				<ToastContainer theme={dark ? "dark" : "light"} position="top-center" autoClose={2200} hideProgressBar closeOnClick className="m-toasts" />
+				<ToastContainer
+					theme={dark ? "dark" : "light"}
+					position="top-center"
+					autoClose={2600}
+					hideProgressBar
+					closeOnClick
+					closeButton={false}
+					icon={false}
+					newestOnTop
+					limit={2}
+					draggable
+					draggableDirection="y"
+					draggablePercent={30}
+					transition={iosBanner}
+					className="m-toasts"
+				/>
 			</div>
 		</Theme>
 	);

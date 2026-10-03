@@ -189,11 +189,11 @@ final class LiveActivityController {
         lyricTimer = timer
     }
 
-    /// Während der Wiedergabe alle 0,5 s die Pegel schicken
+    /// Während der Wiedergabe jede Sekunde die Pegel schicken (die Balken gleiten dazwischen weich)
     private func refreshMeter() {
         let want = enabled && animateLevels && (now?.playing ?? false) && levelsProvider != nil
         if want, meterTimer == nil {
-            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.send(force: false) }
+            let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in self?.send(force: false) }
             RunLoop.main.add(timer, forMode: .common)
             meterTimer = timer
         } else if !want {
@@ -202,11 +202,49 @@ final class LiveActivityController {
         }
     }
 
+    private var silentReads = 0
+
+    /// Echte Pegel aus dem Audio-Tap; kommen (noch) keine an, bewegen sich die Balken trotzdem
+    private func currentLevels() -> [Double] {
+        let real = levelsProvider?() ?? []
+        if let mx = real.max(), mx > 0.12 {
+            silentReads = 0
+            return real
+        }
+        silentReads += 1
+        // kurze Stille (Pause im Song) darf ruhig sein, dauerhaft ohne Messung → Ersatz-Bewegung
+        if !real.isEmpty, silentReads < 3 { return real }
+        let t = Date().timeIntervalSince1970
+        return (0..<5).map { i in
+            let d = Double(i)
+            let v = 0.3 + 0.65 * abs(sin(t * 2.3 + d * 1.7) * cos(t * 1.1 + d * 0.9))
+            return (v * 100).rounded() / 100
+        }
+    }
+
+    /// Für den Selbsttest: Stand der Aktivität
+    func debugInfo() -> [String: Any] {
+        var info: [String: Any] = ["enabled": enabled, "animate": animateLevels, "meterRunning": meterTimer != nil, "playing": now?.playing ?? false]
+        #if canImport(ActivityKit)
+        if #available(iOS 16.2, *) {
+            info["authorized"] = ActivityAuthorizationInfo().areActivitiesEnabled
+            let list = Activity<VerseActivityAttributes>.activities
+            info["activities"] = list.count
+            if let st = list.first?.content.state {
+                info["statePlaying"] = st.playing
+                info["stateLevels"] = st.levels
+                info["stateArtBytes"] = st.art?.count ?? 0
+            }
+        }
+        #endif
+        return info
+    }
+
     private func send(force: Bool) {
         #if canImport(ActivityKit)
         guard #available(iOS 16.2, *), let n = now else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let levels = n.playing && animateLevels ? (levelsProvider?() ?? []) : []
+        let levels = n.playing && animateLevels ? currentLevels() : []
         let state = VerseActivityAttributes.ContentState(
             title: n.title, artist: n.artist, playing: n.playing, elapsed: n.elapsed, duration: n.duration, at: n.at,
             lyric: currentLine(songId: n.songId, at: position()), tint: n.tint, levels: levels, art: n.art

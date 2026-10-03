@@ -70,6 +70,7 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "showAirPlayPicker", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setAirPlayButton", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getRoute", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "debugLive", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getPaths", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "list", returnType: CAPPluginReturnPromise),
@@ -880,6 +881,18 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         default: kind = "other"
         }
         return ["name": kind == "speaker" ? "iPhone" : out.portName, "kind": kind]
+    }
+
+    /// Für den Selbsttest: misst der Audio-Tap, was kommt in der Live-Aktivität an?
+    @objc func debugLive(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            var info = self.live.debugInfo()
+            info["meterFrames"] = AudioMeter.shared.totalFrames
+            info["meterLevels"] = AudioMeter.shared.lastLevels
+            info["freshLevels"] = AudioMeter.shared.read()
+            info["hasArt"] = self.liveArt?.data != nil
+            call.resolve(info)
+        }
     }
 
     @objc func getRoute(_ call: CAPPluginCall) {

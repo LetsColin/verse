@@ -47,6 +47,12 @@ export async function runCiTest(server: string, token: string) {
 		s = await VerseNative.getState();
 		log(`Equalizer an: playing=${s.playing} position=${s.position.toFixed(2)}`);
 
+		// Pegel für die Live-Aktivität: der Audio-Tap muss echte Werte messen
+		const live = await VerseNative.debugLive();
+		log(`Pegel/Live-Aktivität: ${JSON.stringify(live)}`);
+		const lv = [...((live.freshLevels as number[] | undefined) ?? []), ...((live.meterLevels as number[] | undefined) ?? [])];
+		if (!((live.meterFrames as number) > 0) || !lv.length || Math.max(...lv) < 0.3) log("FEHLER: Pegelmessung liefert keine Werte");
+
 		// Kurz vor Schluss springen → der native Player muss nahtlos zum nächsten Song wechseln
 		player.seek(Math.max(0, s.duration - 1.5));
 		await until("nächster Song", () => store.get(currentSongAtom)?.id === lib.songs[1]?.id, 12000);

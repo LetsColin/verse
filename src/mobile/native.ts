@@ -54,6 +54,8 @@ export interface VerseNativePlugin {
 	setAirPlayButton(o: { visible: boolean; x?: number; y?: number; width?: number; height?: number }): Promise<void>;
 	/** Aktuelle Tonausgabe (iPhone, Kopfhörer, Bluetooth, AirPlay …) */
 	getRoute(): Promise<AudioRoute>;
+	/** Nur für den Selbsttest: Pegelmessung und Live-Aktivität */
+	debugLive(): Promise<Record<string, unknown>>;
 	/** Equalizer: 10 Bänder (31 Hz … 16 kHz) in dB */
 	setEqualizer(o: { enabled: boolean; preamp: number; gains: number[] }): Promise<void>;
 	/** Überblenden in Sekunden (0 = nahtlos) */

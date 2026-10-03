@@ -47,6 +47,9 @@ final class AudioMeter {
     /// zuletzt erreichte Spitzenwerte (fallen langsam ab) → Balken passen sich jedem Song an
     private var peaks = [Double](repeating: 1e-4, count: AudioMeter.bands)
     private var totalPeak = 1e-4
+    /// für den Selbsttest: wie viele Abtastwerte insgesamt gemessen wurden, letzte Pegel
+    private(set) var totalFrames = 0
+    private(set) var lastLevels: [Double] = []
 
     /// Audio-Thread: blockiert nie; klappt das Sperren nicht, sammelt der Aufrufer einfach weiter
     func tryAdd(_ local: inout [Double], frames n: inout Int) {
@@ -56,6 +59,7 @@ final class AudioMeter {
             local[i] = 0
         }
         frames += n
+        totalFrames += n
         n = 0
         lock.unlock()
     }
@@ -78,10 +82,12 @@ final class AudioMeter {
         }
         totalPeak = max(total, totalPeak * 0.985, 1e-4)
         let loud = total / totalPeak
-        return rms.enumerated().map { i, v in
+        let levels = rms.enumerated().map { i, v -> Double in
             let rel = pow(v / peaks[i], 0.85)
             return (min(1, max(0.08, rel * 0.6 + loud * 0.4)) * 100).rounded() / 100
         }
+        lastLevels = levels
+        return levels
     }
 }
 

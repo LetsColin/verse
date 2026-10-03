@@ -63,7 +63,7 @@ private struct LevelBars: View {
             }
         }
         .frame(height: height)
-        .animation(.easeInOut(duration: 0.45), value: levels)
+        .animation(.easeInOut(duration: 0.9), value: levels)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: playing)
     }
 }

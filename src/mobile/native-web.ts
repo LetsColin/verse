@@ -217,6 +217,9 @@ export class VerseNativeWeb extends WebPlugin {
 	}
 	async showAirPlayPicker() {}
 	async setAirPlayButton() {}
+	async debugLive() {
+		return {};
+	}
 	async getRoute() {
 		return { name: "iPhone", kind: "speaker" as const };
 	}

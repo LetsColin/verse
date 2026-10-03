@@ -708,17 +708,6 @@ export const MiniPlayer: FC = () => {
 			>
 				<Icon name={playing ? "pause" : "play"} size={28} />
 			</button>
-			<button
-				type="button"
-				className="m-icon-btn big"
-				onClick={(e) => {
-					e.stopPropagation();
-					haptic("light");
-					player.next();
-				}}
-			>
-				<Icon name="next" size={28} />
-			</button>
 			<MiniProgress />
 		</div>
 	);
@@ -767,6 +756,49 @@ const LyricCoverBackground: FC = () => {
 		</div>
 	);
 };
+
+/**
+ * Lange Titel laufen langsam durch (wie bei Apple Music/Spotify): kurz stehen, nach links gleiten,
+ * kurz stehen, zurück. AMLL selbst startet die Laufschrift nur, wenn eine Maus darüberfährt.
+ */
+function useMarquee(root: React.RefObject<HTMLElement | null>, deps: unknown[]) {
+	useEffect(() => {
+		const el = root.current;
+		if (!el) return;
+		const anims: Animation[] = [];
+		const start = () => {
+			for (const a of anims.splice(0)) a.cancel();
+			for (const outer of el.querySelectorAll<HTMLElement>('[class*="_textMarquee"]')) {
+				const inner = outer.firstElementChild as HTMLElement | null;
+				outer.classList.remove("m-marquee");
+				if (!inner || !outer.clientWidth) continue;
+				const dist = inner.scrollWidth - outer.clientWidth + 12;
+				if (dist <= 14) continue;
+				outer.classList.add("m-marquee");
+				const travel = (dist / 28) * 1000;
+				const pause = 2600;
+				const total = pause * 2 + travel * 2;
+				anims.push(
+					inner.animate(
+						[
+							{ transform: "translateX(0)", offset: 0 },
+							{ transform: "translateX(0)", offset: pause / total },
+							{ transform: `translateX(${-dist}px)`, offset: (pause + travel) / total },
+							{ transform: `translateX(${-dist}px)`, offset: (pause * 2 + travel) / total },
+							{ transform: "translateX(0)", offset: 1 },
+						],
+						{ duration: total, iterations: Number.POSITIVE_INFINITY, easing: "ease-in-out" },
+					),
+				);
+			}
+		};
+		const timer = window.setTimeout(start, 700);
+		return () => {
+			clearTimeout(timer);
+			for (const a of anims) a.cancel();
+		};
+	}, deps);
+}
 
 const ROUTE_ICON: Record<string, string> = { headphones: "headphones", bluetooth: "headphones", airplay: "speaker", car: "car", other: "speaker" };
 
@@ -869,6 +901,9 @@ export const PlayerOverlay: FC = () => {
 		if (dy > 130 || fast) close();
 		else if (dy > 8) setTimeout(() => placeRef.current(), 560);
 	};
+
+	const songId = useAtomValue(currentSongAtom)?.id;
+	useMarquee(wrapRef, [songId, opened, hideLyric]);
 
 	const external = route.kind !== "speaker";
 	return (
