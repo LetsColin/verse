@@ -13,9 +13,13 @@ node scripts/ci-mock-pc.cjs > "$OUT/server.log" 2>&1 &
 sleep 2
 
 # idb zum Tippen im Simulator
-brew tap facebook/fb > /dev/null 2>&1
-brew install facebook/fb/idb-companion > /dev/null 2>&1
-pip3 install --quiet fb-idb --break-system-packages 2>/dev/null || pip3 install --quiet fb-idb
+brew tap facebook/fb > "$OUT/idb-install.log" 2>&1
+brew install facebook/fb/idb-companion >> "$OUT/idb-install.log" 2>&1
+pip3 install --quiet fb-idb --break-system-packages >> "$OUT/idb-install.log" 2>&1 || pip3 install --quiet fb-idb >> "$OUT/idb-install.log" 2>&1
+# idb sucht den Companion unter /usr/local/bin, Homebrew liegt auf Apple-Silicon unter /opt/homebrew
+COMP=$(command -v idb_companion || ls "$(brew --prefix)"/bin/idb_companion 2>/dev/null)
+echo "idb_companion: $COMP" >> "$OUT/idb-install.log"
+[ -n "$COMP" ] && sudo mkdir -p /usr/local/bin && sudo ln -sf "$COMP" /usr/local/bin/idb_companion
 
 DEV=$(xcrun simctl list devices available -j | node -e '
 const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
