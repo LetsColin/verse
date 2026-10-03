@@ -44,7 +44,7 @@ export interface VerseNativePlugin {
 	getState(): Promise<NativeState>;
 	takePlayLog(): Promise<{ entries: PlayLogEntry[] }>;
 	showAirPlayPicker(): Promise<void>;
-	getPaths(): Promise<{ base: string }>;
+	getPaths(): Promise<{ base: string; ciServer?: string; ciToken?: string }>;
 	/** Lädt eine Datei in den App-Speicher. Mit `ext` wird die Endung aus dem Dateityp der Antwort bestimmt. */
 	download(o: { url: string; path: string; ext?: string }): Promise<{ path: string; size: number }>;
 	list(o: { dir: string }): Promise<{ files: { name: string; size: number }[] }>;
@@ -81,12 +81,16 @@ export const VerseNative = registerPlugin<VerseNativePlugin>("VerseNative", {
 // ---------------------------------------------------------------------------
 
 let baseDir = "";
+/** Nur im automatischen Test gesetzt */
+export let ciConfig: { server: string; token: string } | null = null;
 /** Nur für die Browser-Nachbildung: Pfad → blob:-Adresse */
 export const testFileUrls = new Map<string, string>();
 
 export async function initNativeFiles() {
 	if (!nativeMode) return;
-	baseDir = (await VerseNative.getPaths()).base;
+	const paths = await VerseNative.getPaths();
+	baseDir = paths.base;
+	if (paths.ciServer) ciConfig = { server: paths.ciServer, token: paths.ciToken ?? "" };
 }
 
 /** Adresse, unter der die WebView eine gespeicherte Datei anzeigen kann */

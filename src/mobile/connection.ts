@@ -146,7 +146,7 @@ async function pairWith(server: string, secret: { token?: string; pin?: string }
 }
 
 /** QR-Code am PC: verse://pair?u=<Adresse>&t=<Schlüssel> */
-async function handleOpenUrl(raw: string) {
+export async function handleOpenUrl(raw: string) {
 	let u: URL;
 	try {
 		u = new URL(raw);

@@ -10,7 +10,7 @@ import { setFrameLimit } from "../utils/frame-limit.ts";
 import { pair, pairTokenFromHash } from "./api.ts";
 import { initNativeConnection, loadNativeServer } from "./connection.ts";
 import { refreshDownloaded } from "./downloads.ts";
-import { initNativeFiles, isRealApp, nativeMode } from "./native.ts";
+import { ciConfig, initNativeFiles, isRealApp, nativeMode } from "./native.ts";
 import { selectTab, stacksAtom, type Tab, tabAtom } from "./nav.ts";
 import { Icon, MiniPlayer, PlayerOverlay, QueueSheet, SongMenu } from "./parts.tsx";
 import { currentSongAtom, player } from "./player.ts";
@@ -55,6 +55,7 @@ async function bootNative() {
 	await player.restore();
 	await initNativeConnection();
 	player.collectPlays?.();
+	if (ciConfig) import("./ci-test.ts").then((m) => m.runCiTest(ciConfig!.server, ciConfig!.token));
 }
 
 /** Start: koppeln (falls nötig), gespeicherte Bibliothek zeigen, mit dem PC verbinden */

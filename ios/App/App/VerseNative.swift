@@ -633,7 +633,13 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     @objc func getPaths(_ call: CAPPluginCall) {
-        call.resolve(["base": baseDir.path])
+        var result: JSObject = ["base": baseDir.path]
+        // Nur für den automatischen Test (Simulator-Start mit -VerseCIServer <Adresse> -VerseCIToken <Schlüssel>)
+        if let server = UserDefaults.standard.string(forKey: "VerseCIServer") {
+            result["ciServer"] = server
+            result["ciToken"] = UserDefaults.standard.string(forKey: "VerseCIToken") ?? ""
+        }
+        call.resolve(result)
     }
 
     @objc func download(_ call: CAPPluginCall) {
