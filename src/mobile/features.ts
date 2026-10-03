@@ -5,6 +5,9 @@ import { EQ_PRESETS } from "../audio/eq-presets.ts";
 const opts = { getOnInit: true } as const;
 const flag = (key: string, init = true) => atomWithStorage(`verse-m.${key}`, init, undefined, opts);
 
+/** Name für die Begrüßung (null = noch nicht gefragt, "" = übersprungen) */
+export const userNameAtom = atomWithStorage<string | null>("verse-m.name", null, undefined, opts);
+
 /** Song in Listen wischen: rechts = als Nächstes, links = Warteschlange */
 export const swipeGesturesAtom = flag("swipe");
 /** Leichtes Vibrieren bei Aktionen */
@@ -40,6 +43,7 @@ export const eqAtom = atomWithStorage<MobileEq>(
 export const crossfadeAtom = atomWithStorage("verse-m.crossfade", 0, undefined, opts);
 
 export const FEATURE_ATOMS = [
+	["name", userNameAtom],
 	["swipe", swipeGesturesAtom],
 	["haptics", hapticsAtom],
 	["songOfDay", songOfDayEnabledAtom],

@@ -30,6 +30,12 @@ const S: Record<string, ReactNode> = {
 			<circle cx="12" cy="12" r="3" />
 		</>
 	),
+	user: (
+		<>
+			<circle cx="12" cy="8" r="4.5" />
+			<path d="M20 21a8 8 0 0 0-16 0" />
+		</>
+	),
 	repeat: (
 		<>
 			<path d="m17 2 4 4-4 4" />

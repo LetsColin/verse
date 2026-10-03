@@ -1453,9 +1453,49 @@ body[data-amll-lyrics-open] .m-content {
 		transform: translateY(24px) scale(0.96);
 	}
 }
-.m-mini-meta {
+/* Cover und Text wischen gemeinsam zur Seite, der neue Song gleitet von der anderen Seite herein */
+.m-mini-clip {
+	flex: 1;
+	min-width: 0;
+	align-self: stretch;
+	display: flex;
+	overflow: hidden;
+}
+.m-mini-clip.dragging {
+	-webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 92%, transparent);
+	mask-image: linear-gradient(90deg, transparent, #000 5%, #000 92%, transparent);
+}
+.m-mini-track {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	will-change: transform;
+}
+.m-mini-song {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 10px;
 	animation: m-tab 0.35s var(--ease-out) both;
-	transition: transform 0.3s var(--spring);
+}
+.m-mini-song.from-right {
+	animation: m-mini-from-right 0.45s var(--spring) both;
+}
+.m-mini-song.from-left {
+	animation: m-mini-from-left 0.45s var(--spring) both;
+}
+@keyframes m-mini-from-right {
+	from {
+		opacity: 0;
+		transform: translateX(70px);
+	}
+}
+@keyframes m-mini-from-left {
+	from {
+		opacity: 0;
+		transform: translateX(-70px);
+	}
 }
 .m-mini .m-cover {
 	box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
@@ -2304,8 +2344,9 @@ body[data-amll-lyrics-open] .m-content {
 	position: relative;
 	margin: 0 8px 8px;
 	min-height: 0;
-	padding: 31px 14px 12px 64px;
-	border-radius: 24px;
+	padding: 35px 16px 16px 68px;
+	min-height: 76px;
+	border-radius: 26px;
 	background: rgba(246, 246, 248, 0.78);
 	color: #111;
 	-webkit-backdrop-filter: blur(30px) saturate(1.8);
@@ -2330,19 +2371,19 @@ body[data-amll-lyrics-open] .m-content {
 .m-toasts .Toastify__toast::before {
 	content: "";
 	position: absolute;
-	left: 14px;
+	left: 15px;
 	top: 50%;
-	width: 38px;
-	height: 38px;
-	margin-top: -19px;
-	border-radius: 9px;
+	width: 40px;
+	height: 40px;
+	margin-top: -20px;
+	border-radius: 10px;
 	background: url("/icon-192.png") center / cover;
 }
 /* „jetzt“ rechts oben */
 .m-toasts .Toastify__toast::after {
 	content: "jetzt";
 	position: absolute;
-	top: 12px;
+	top: 15px;
 	right: 16px;
 	font-size: 13px;
 	opacity: 0.5;
@@ -2350,8 +2391,8 @@ body[data-amll-lyrics-open] .m-content {
 /* App-Name als Überschrift wie bei iOS (im sonst unsichtbaren Fortschrittsbalken-Element) */
 .m-toasts .Toastify__progress-bar--wrp {
 	position: absolute;
-	top: 11px;
-	left: 64px;
+	top: 14px;
+	left: 68px;
 	bottom: auto;
 	width: auto;
 	height: auto;
@@ -2597,4 +2638,130 @@ body[data-amll-lyrics-open] .m-content {
 	font-size: 12.5px;
 	color: rgba(255, 255, 255, 0.45);
 	padding: 14px 20px 0;
+}
+
+/* ---------- Willkommen: Name ---------- */
+.m-welcome {
+	position: fixed;
+	inset: 0;
+	z-index: 400;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: calc(var(--safe-top) + 20px) 24px calc(var(--safe-bottom) + 20px);
+	background: rgba(0, 0, 0, 0.35);
+	-webkit-backdrop-filter: blur(24px) saturate(1.4);
+	backdrop-filter: blur(24px) saturate(1.4);
+	animation: m-fade-in 0.4s ease both;
+}
+.m-welcome.closing {
+	animation: m-welcome-out 0.38s ease both;
+}
+@keyframes m-welcome-out {
+	to {
+		opacity: 0;
+	}
+}
+.m-welcome-card {
+	width: 100%;
+	max-width: 380px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+	gap: 10px;
+	padding: 30px 22px 18px;
+	border-radius: 32px;
+	background: var(--m-glass);
+	border: 0.5px solid var(--m-glass-border);
+	box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+	animation: m-welcome-in 0.6s var(--spring) both;
+}
+.m-welcome.closing .m-welcome-card {
+	animation: m-welcome-card-out 0.38s ease both;
+}
+@keyframes m-welcome-in {
+	from {
+		opacity: 0;
+		transform: translateY(30px) scale(0.94);
+	}
+}
+@keyframes m-welcome-card-out {
+	to {
+		opacity: 0;
+		transform: scale(0.94);
+	}
+}
+.m-welcome-card h1 {
+	margin: 8px 0 0;
+	font-size: 26px;
+	font-weight: 800;
+	letter-spacing: -0.02em;
+}
+.m-welcome-card p {
+	margin: 0 0 6px;
+}
+.m-input.center {
+	text-align: center;
+	font-size: 18px;
+	font-weight: 600;
+}
+.m-btn.wide {
+	width: 100%;
+	max-width: 360px;
+	height: 50px;
+	flex: none;
+}
+.m-link {
+	border: none;
+	background: none;
+	color: var(--m-muted);
+	font-size: 15px;
+	padding: 8px 14px;
+}
+
+/* ---------- Lyrics-Ansicht: Titel über die ganze Breite, darunter Cover · Menü · Herz ---------- */
+.m-player [class*="_lyricLayout"] {
+	grid-template-rows: 1em [m-title] auto [SqBoeq_controls] 0fr [SqBoeq_lyric-view] 1fr [SqBoeq_bottom-controls] 0fr;
+}
+.m-player [class*="_smallControls"],
+.m-player [class*="_smallMusicInfo"] {
+	display: contents;
+}
+.m-player [class*="_smallMusicInfo"] > * {
+	transition:
+		transform 0.5s 0.3s var(--info-timing-func-out),
+		opacity 0.3s 0.3s var(--info-timing-func-out);
+}
+.m-player [class*="_smallMusicInfo"][class*="_hideLyric"] > * {
+	opacity: 0;
+	pointer-events: none;
+	transform: translateY(25vh);
+	transition:
+		transform 0.3s var(--info-timing-func-in),
+		opacity 0.3s var(--info-timing-func-in);
+}
+/* Titel und Interpret */
+.m-player [class*="_smallMusicInfo"] > [class*="_info"] {
+	grid-row: m-title;
+	grid-column: SqBoeq_cover-side / -2;
+	margin: 0 0 0.7em;
+	min-width: 0;
+	z-index: 1;
+	mix-blend-mode: plus-lighter;
+}
+.m-player [class*="_smallMusicInfo"] > [class*="_info"] [class*="_name"] {
+	font-size: 1.15em;
+	font-weight: 650;
+}
+/* Menü direkt neben dem Cover, Herz rechts daneben */
+.m-player [class*="_smallMusicInfo"] > div:not([class*="_info"]) {
+	grid-row: SqBoeq_controls;
+	grid-column: SqBoeq_info-side;
+	justify-self: start;
+	align-self: center;
+	flex-direction: row-reverse;
+	gap: 14px !important;
+	padding-left: 1em;
+	z-index: 1;
 }

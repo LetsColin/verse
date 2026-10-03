@@ -29,7 +29,7 @@ import {
 	smoothAnimationsAtom,
 } from "./store.ts";
 import { heroTopAtom, useDarkMode } from "./ui.tsx";
-import { DownloadsView, HomeView, PairView, SearchView, SettingsView, SongListView } from "./views.tsx";
+import { DownloadsView, HomeView, PairView, SearchView, SettingsView, SongListView, WelcomeName } from "./views.tsx";
 import { EqualizerView, QuizView, RecapView } from "./views2.tsx";
 
 /** Hinweise gleiten wie iOS-Mitteilungen von oben herein */
@@ -162,6 +162,7 @@ export const MobileApp: FC = () => {
 						</nav>
 					</>
 				)}
+				{conn !== "unpaired" && lib && <WelcomeName />}
 				<PlayerOverlay />
 				<SongMenu />
 				<QueueSheet />

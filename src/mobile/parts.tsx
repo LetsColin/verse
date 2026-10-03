@@ -657,12 +657,28 @@ export const MiniPlayer: FC = () => {
 	const song = useAtomValue(currentSongAtom);
 	const playing = useAtomValue(musicPlayingAtom);
 	const setOpen = useSetAtom(isLyricPageOpenedAtom);
-	const ref = useRef<HTMLDivElement>(null);
-	const drag = useRef<{ x: number; dx: number; h: boolean } | null>(null);
+	const clipRef = useRef<HTMLDivElement>(null);
+	const trackRef = useRef<HTMLDivElement>(null);
+	const drag = useRef<{ x: number; y: number; dx: number; h: boolean } | null>(null);
+	/** Von welcher Seite der nächste Song hereingleitet (bleibt an diesem Song hängen, bis der nächste kommt) */
+	const enterFrom = useRef<"left" | "right" | null>(null);
+	const songDir = useRef<{ id: string; dir: "left" | "right" | null }>({ id: "", dir: null });
+	if (song && songDir.current.id !== song.id) {
+		songDir.current = { id: song.id, dir: enterFrom.current };
+		enterFrom.current = null;
+	}
+	const enter = songDir.current.dir;
 	if (!song) return null;
+	const resetTrack = (animate: boolean) => {
+		const t = trackRef.current;
+		if (!t) return;
+		t.style.transition = animate ? "transform 0.4s var(--spring), opacity 0.3s ease" : "none";
+		t.style.transform = "";
+		t.style.opacity = "";
+		clipRef.current?.classList.remove("dragging");
+	};
 	return (
 		<div
-			ref={ref}
 			className="m-mini"
 			onClick={() => {
 				if (drag.current?.h) return;
@@ -670,32 +686,52 @@ export const MiniPlayer: FC = () => {
 				setOpen(true);
 			}}
 			onTouchStart={(e) => {
-				drag.current = { x: e.touches[0].clientX, dx: 0, h: false };
+				drag.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, h: false };
 			}}
 			onTouchMove={(e) => {
 				const d = drag.current;
-				if (!d || !ref.current) return;
+				const t = trackRef.current;
+				if (!d || !t) return;
 				d.dx = e.touches[0].clientX - d.x;
-				if (Math.abs(d.dx) > 12) d.h = true;
-				const meta = ref.current.querySelector<HTMLElement>(".m-mini-meta");
-				if (d.h && meta) meta.style.transform = `translateX(${d.dx * 0.5}px)`;
+				if (!d.h && Math.abs(d.dx) > 10 && Math.abs(d.dx) > Math.abs(e.touches[0].clientY - d.y)) {
+					d.h = true;
+					clipRef.current?.classList.add("dragging");
+				}
+				if (!d.h) return;
+				t.style.transition = "none";
+				t.style.transform = `translateX(${d.dx}px)`;
+				t.style.opacity = String(Math.max(0.15, 1 - Math.abs(d.dx) / 240));
 			}}
 			onTouchEnd={() => {
 				const d = drag.current;
-				const meta = ref.current?.querySelector<HTMLElement>(".m-mini-meta");
-				if (meta) meta.style.transform = "";
-				if (d?.h && Math.abs(d.dx) > 70) {
-					haptic("light");
-					if (d.dx < 0) player.next();
-					else player.prev();
-				}
+				const t = trackRef.current;
 				setTimeout(() => (drag.current = null), 0);
+				if (!d?.h || !t) return;
+				if (Math.abs(d.dx) > 70) {
+					haptic("light");
+					// rausgleiten lassen, dann wechseln – der neue Song kommt von der anderen Seite
+					t.style.transition = "transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.2s";
+					t.style.transform = `translateX(${d.dx < 0 ? -110 : 110}%)`;
+					t.style.opacity = "0";
+					setTimeout(() => {
+						enterFrom.current = d.dx < 0 ? "right" : "left";
+						if (d.dx < 0) player.next();
+						else player.prev();
+						resetTrack(false);
+					}, 190);
+				} else resetTrack(true);
 			}}
 		>
-			<Cover song={song} size={44} radius={10} />
-			<div className="m-mini-meta" key={song.id}>
-				<div className="m-song-title">{song.name}</div>
-				<div className="m-song-sub">{song.artists}</div>
+			<div className="m-mini-clip" ref={clipRef}>
+				<div className="m-mini-track" ref={trackRef}>
+					<div className={classNames("m-mini-song", enter && `from-${enter}`)} key={song.id}>
+						<Cover song={song} size={44} radius={10} />
+						<div className="m-mini-meta">
+							<div className="m-song-title">{song.name}</div>
+							<div className="m-song-sub">{song.artists}</div>
+						</div>
+					</div>
+				</div>
 			</div>
 			<button
 				type="button"

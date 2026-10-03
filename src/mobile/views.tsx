@@ -30,6 +30,7 @@ import {
 	recapEnabledAtom,
 	songOfDayEnabledAtom,
 	swipeGesturesAtom,
+	userNameAtom,
 } from "./features.ts";
 import { haptic } from "./haptics.ts";
 import { isRealApp, nativeMode } from "./native.ts";
@@ -202,6 +203,7 @@ export const HomeView: FC = () => {
 	const conn = useAtomValue(connectionAtom);
 	const recap = useAtomValue(recapEnabledAtom);
 	const quiz = useAtomValue(quizEnabledAtom);
+	const userName = useAtomValue(userNameAtom)?.trim();
 	if (!lib)
 		return (
 			<>
@@ -218,7 +220,7 @@ export const HomeView: FC = () => {
 	const offlineOnly = conn !== "online";
 	return (
 		<>
-			<PageHeader title="Verse" sub={greeting()} />
+			<PageHeader title="Verse" sub={userName ? `${greeting()}, ${userName}` : greeting()} />
 			<PcNowBanner />
 			<SongOfDayCard />
 			<div className="m-section-title">Für dich</div>
@@ -740,6 +742,10 @@ export const SettingsView: FC = () => {
 			</div>
 			{nativeMode && conn === "unpaired" && <PairForm />}
 
+			<Group title="Profil">
+				<NameRow />
+			</Group>
+
 			<Group title="Am anderen Gerät weiterhören">
 				<Row
 					icon="laptop"
@@ -853,6 +859,72 @@ export const SettingsView: FC = () => {
 			)}
 			<div className="m-footer-space" />
 		</>
+	);
+};
+
+/** Name für die Begrüßung ändern */
+const NameRow: FC = () => {
+	const [name, setName] = useAtom(userNameAtom);
+	return (
+		<Row
+			icon="user"
+			color="blue"
+			label="Dein Name"
+			right={<span className="m-grow-value">{name?.trim() || "–"}</span>}
+			chevron
+			onClick={() => {
+				const v = prompt("Wie heißt du?", name ?? "");
+				if (v !== null) setName(v.trim().slice(0, 30));
+			}}
+		/>
+	);
+};
+
+/** Beim ersten Start: nach dem Namen fragen (für „Guten Abend, …“) */
+export const WelcomeName: FC = () => {
+	const [name, setName] = useAtom(userNameAtom);
+	const [value, setValue] = useState("");
+	const [closing, setClosing] = useState(false);
+	if (name !== null && !closing) return null;
+	const done = (v: string) => {
+		haptic(v ? "success" : "light");
+		setClosing(true);
+		setTimeout(() => {
+			setName(v.trim().slice(0, 30));
+			setClosing(false);
+		}, 380);
+	};
+	return (
+		<div className={classNames("m-welcome", closing && "closing")}>
+			<div className="m-welcome-card">
+				<img src="/icon-192.png" alt="" width={84} height={84} className="m-pair-icon" />
+				<h1>Willkommen bei Verse</h1>
+				<p className="m-muted">Wie dürfen wir dich nennen?</p>
+				<form
+					className="m-pair-form"
+					onSubmit={(e) => {
+						e.preventDefault();
+						if (value.trim()) done(value);
+					}}
+				>
+					<input
+						className="m-input center"
+						placeholder="Dein Name"
+						value={value}
+						maxLength={30}
+						autoComplete="given-name"
+						enterKeyHint="done"
+						onChange={(e) => setValue(e.target.value)}
+					/>
+					<button type="submit" className="m-btn primary wide" disabled={!value.trim()}>
+						Weiter
+					</button>
+				</form>
+				<button type="button" className="m-link" onClick={() => done("")}>
+					Überspringen
+				</button>
+			</div>
+		</div>
 	);
 };
 
