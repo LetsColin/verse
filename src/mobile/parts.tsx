@@ -764,7 +764,7 @@ export const PlayerFavorite: FC = () => {
 				toggleFavorite(song.id);
 			}}
 		>
-			<Icon name={fav ? "heartFill" : "heart"} size={22} />
+			<Icon name={fav ? "heartFill" : "heart"} size={20} stroke={2.2} />
 		</button>
 	);
 };

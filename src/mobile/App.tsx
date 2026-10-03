@@ -169,8 +169,10 @@ export const MobileApp: FC = () => {
 				<ToastContainer
 					theme={dark ? "dark" : "light"}
 					position="top-center"
-					autoClose={2600}
+					autoClose={1800}
 					hideProgressBar
+					pauseOnHover={false}
+					pauseOnFocusLoss={false}
 					closeOnClick
 					closeButton={false}
 					icon={false}
