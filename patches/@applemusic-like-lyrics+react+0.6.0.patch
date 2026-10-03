@@ -1,0 +1,24 @@
+diff --git a/node_modules/@applemusic-like-lyrics/react/dist/amll-react.mjs b/node_modules/@applemusic-like-lyrics/react/dist/amll-react.mjs
+index 6cf8443..d9bd664 100644
+--- a/node_modules/@applemusic-like-lyrics/react/dist/amll-react.mjs
++++ b/node_modules/@applemusic-like-lyrics/react/dist/amll-react.mjs
+@@ -157,15 +157,17 @@ const LyricPlayer = forwardRef(({ disabled, playing, alignAnchor, alignPosition,
+ 		if (!disabled) {
+ 			let canceled = false;
+ 			let lastTime = -1;
++			// Verse: gemeinsamer, gedrosselter Takt (spart auf 144–280-Hz-Bildschirmen viel Rechenzeit)
++			const nextFrame = globalThis.__verseRequestFrame ?? requestAnimationFrame;
+ 			const onFrame = (time) => {
+ 				if (canceled) return;
+ 				if (lastTime === -1) lastTime = time;
+ 				corePlayer?.update(time - lastTime);
+ 				lastTime = time;
+-				requestAnimationFrame(onFrame);
++				nextFrame(onFrame);
+ 			};
+ 			corePlayer?.calcLayout(LayoutReason.ConfigChange);
+-			requestAnimationFrame(onFrame);
++			nextFrame(onFrame);
+ 			return () => {
+ 				canceled = true;
+ 			};

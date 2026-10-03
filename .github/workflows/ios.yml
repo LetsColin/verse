@@ -1,0 +1,93 @@
+# Baut die native Verse-App fürs iPhone (unsigniert; AltStore signiert sie beim Installieren mit deiner Apple-ID)
+name: iPhone-App bauen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/mobile/**"
+      - "src/utils/**"
+      - "ios/**"
+      - "mobile.html"
+      - "public/**"
+      - "patches/**"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - "vite.ios.config.ts"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Ohne Install-Skripte: Electron und FFmpeg werden für die iPhone-App nicht gebraucht
+      - name: Abhängigkeiten
+        run: |
+          npm ci --ignore-scripts
+          npx patch-package
+
+      - name: Web-Teil bauen und ins Xcode-Projekt kopieren
+        env:
+          VERSE_BUILD: ${{ github.run_number }}
+          VERSE_NOTES: ${{ github.event.head_commit.message }}
+        run: npm run build:ios
+
+      - name: Xcode-Build (unsigniert)
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tail -n 80
+          test -d build/ios/Build/Products/Release-iphoneos/App.app
+
+      - name: IPA packen
+        run: |
+          mkdir -p out/Payload
+          cp -R build/ios/Build/Products/Release-iphoneos/App.app out/Payload/
+          cd out
+          zip -qry "Verse-${VERSION}-${{ github.run_number }}.ipa" Payload
+          cp "Verse-${VERSION}-${{ github.run_number }}.ipa" Verse.ipa
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Verse-${{ env.VERSION }}-${{ github.run_number }}
+          path: out/Verse.ipa
+
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ios-${VERSION}-${{ github.run_number }}" \
+            "out/Verse-${VERSION}-${{ github.run_number }}.ipa" \
+            --title "Verse fürs iPhone ${VERSION} (Build ${{ github.run_number }})" \
+            --notes "Datei herunterladen und in Verse am PC unter Einstellungen → Handy → „Verse-App installieren“ auswählen."

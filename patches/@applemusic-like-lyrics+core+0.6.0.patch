@@ -1,0 +1,44 @@
+diff --git a/node_modules/@applemusic-like-lyrics/core/dist/amll-core.mjs b/node_modules/@applemusic-like-lyrics/core/dist/amll-core.mjs
+index b38e570..5237c12 100644
+--- a/node_modules/@applemusic-like-lyrics/core/dist/amll-core.mjs
++++ b/node_modules/@applemusic-like-lyrics/core/dist/amll-core.mjs
+@@ -1408,7 +1408,18 @@ var IsolationRenderer = class IsolationRenderer extends BaseRenderer {
+ 	requestTick() {
+ 		if (this._disposed || this.paused || this.contextLost) return;
+ 		if (!(this.maxFPS > 0)) return;
+-		if (this.tickHandle === 0) this.tickHandle = requestAnimationFrame(this.onTickBinded);
++		if (this.tickHandle === 0) {
++			// Verse: im gemeinsamen, gedrosselten Takt der Lyrics-Seite zeichnen
++			const nextFrame = globalThis.__verseRequestFrame;
++			if (nextFrame) {
++				globalThis.__verseTickSeq = (globalThis.__verseTickSeq || 0) + 1;
++				const id = -globalThis.__verseTickSeq;
++				this.tickHandle = id;
++				nextFrame((t) => {
++					if (this.tickHandle === id) this.onTickBinded(t);
++				});
++			} else this.tickHandle = requestAnimationFrame(this.onTickBinded);
++		}
+ 	}
+ 	onResize(width, height) {
+ 		this.targetWidth = Math.ceil(width);
+@@ -2665,7 +2676,18 @@ var MeshGradientRenderer = class extends BaseRenderer {
+ 	onTickBinded = this.onTick.bind(this);
+ 	requestTick() {
+ 		if (this._disposed) return;
+-		if (this.tickHandle === 0) this.tickHandle = requestAnimationFrame(this.onTickBinded);
++		if (this.tickHandle === 0) {
++			// Verse: im gemeinsamen, gedrosselten Takt der Lyrics-Seite zeichnen
++			const nextFrame = globalThis.__verseRequestFrame;
++			if (nextFrame) {
++				globalThis.__verseTickSeq = (globalThis.__verseTickSeq || 0) + 1;
++				const id = -globalThis.__verseTickSeq;
++				this.tickHandle = id;
++				nextFrame((t) => {
++					if (this.tickHandle === id) this.onTickBinded(t);
++				});
++			} else this.tickHandle = requestAnimationFrame(this.onTickBinded);
++		}
+ 	}
+ 	constructor(canvas) {
+ 		super(canvas);

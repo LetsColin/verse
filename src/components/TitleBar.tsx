@@ -1,0 +1,73 @@
+import { isLyricPageOpenedAtom } from "@applemusic-like-lyrics/react-full";
+import classNames from "classnames";
+import { useAtomValue } from "jotai";
+import { type FC, useEffect, useState } from "react";
+
+/** Liefert true, wenn die Maus eine Weile nicht bewegt wurde (nur solange `active`) */
+export function useMouseIdle(active: boolean, timeout = 2500) {
+	const [idle, setIdle] = useState(false);
+	useEffect(() => {
+		if (!active) {
+			setIdle(false);
+			return;
+		}
+		let timer = window.setTimeout(() => setIdle(true), timeout);
+		const reset = () => {
+			setIdle(false);
+			clearTimeout(timer);
+			timer = window.setTimeout(() => setIdle(true), timeout);
+		};
+		window.addEventListener("mousemove", reset);
+		window.addEventListener("mousedown", reset);
+		window.addEventListener("keydown", reset);
+		return () => {
+			clearTimeout(timer);
+			window.removeEventListener("mousemove", reset);
+			window.removeEventListener("mousedown", reset);
+			window.removeEventListener("keydown", reset);
+		};
+	}, [active, timeout]);
+	return idle;
+}
+
+const Icon = ({ d }: { d: string }) => (
+	<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1">
+		<path d={d} />
+	</svg>
+);
+
+export const TitleBar: FC<{ title?: string }> = ({ title = "Verse" }) => {
+	const lyricOpened = useAtomValue(isLyricPageOpenedAtom);
+	const idle = useMouseIdle(lyricOpened);
+	const [maximized, setMaximized] = useState(false);
+	const [fullscreen, setFullscreen] = useState(false);
+
+	useEffect(() => {
+		window.amll.win.isMaximized().then(setMaximized);
+		window.amll.win.isFullscreen().then(setFullscreen);
+		const a = window.amll.win.onMaximized(setMaximized);
+		const b = window.amll.win.onFullscreen(setFullscreen);
+		return () => {
+			a();
+			b();
+		};
+	}, []);
+
+	return (
+		<div
+			className={classNames("titlebar", lyricOpened && "lyric", (idle || fullscreen) && lyricOpened && "hidden")}
+			onDoubleClick={() => window.amll.win.toggleMaximize()}
+		>
+			<div className="title">{!lyricOpened && title}</div>
+			<button type="button" onClick={() => window.amll.win.minimize()} aria-label="Minimieren">
+				<Icon d="M0 5.5h10" />
+			</button>
+			<button type="button" onClick={() => window.amll.win.toggleMaximize()} aria-label="Maximieren">
+				{maximized ? <Icon d="M2.5 0.5h7v7M0.5 2.5h7v7h-7z" /> : <Icon d="M0.5 0.5h9v9h-9z" />}
+			</button>
+			<button type="button" className="close" onClick={() => window.amll.win.close()} aria-label="Schließen">
+				<Icon d="M0 0l10 10M10 0L0 10" />
+			</button>
+		</div>
+	);
+};

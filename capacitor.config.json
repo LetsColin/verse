@@ -1,0 +1,15 @@
+{
+	"appId": "de.colin.verse",
+	"appName": "Verse",
+	"webDir": "dist-ios",
+	"backgroundColor": "#111113",
+	"ios": {
+		"contentInset": "never",
+		"backgroundColor": "#111113",
+		"scrollEnabled": true,
+		"allowsLinkPreview": false
+	},
+	"plugins": {
+		"StatusBar": { "overlaysWebView": true }
+	}
+}

@@ -1,0 +1,107 @@
+import { Capacitor, type PluginListenerHandle, registerPlugin } from "@capacitor/core";
+
+/**
+ * Brücke zur nativen iPhone-App (ios/App/App/VerseNative.swift).
+ * Im Browser (Web-App über den PC) bleibt alles wie bisher; zum Testen der App-Logik am PC
+ * lässt sich mit localStorage „verse-m.nativeTest“ = "1" eine Browser-Nachbildung einschalten.
+ */
+
+export interface NativeQueueItem {
+	id: string;
+	url: string;
+	title: string;
+	artist: string;
+	album: string;
+	artwork: string;
+	duration: number;
+}
+
+export interface NativeState {
+	playing: boolean;
+	buffering: boolean;
+	position: number;
+	duration: number;
+	index: number;
+	id: string;
+	queueLength?: number;
+}
+
+export interface PlayLogEntry {
+	songId: string;
+	time: number;
+	listened: number;
+}
+
+export interface VerseNativePlugin {
+	setQueue(o: { items: NativeQueueItem[]; index: number; position?: number; play?: boolean; keepCurrent?: boolean }): Promise<void>;
+	skipTo(o: { index: number; play?: boolean }): Promise<void>;
+	next(): Promise<void>;
+	previous(): Promise<void>;
+	play(): Promise<void>;
+	pause(): Promise<void>;
+	seek(o: { position: number }): Promise<void>;
+	setRepeat(o: { mode: "off" | "all" | "one" }): Promise<void>;
+	getState(): Promise<NativeState>;
+	takePlayLog(): Promise<{ entries: PlayLogEntry[] }>;
+	showAirPlayPicker(): Promise<void>;
+	getPaths(): Promise<{ base: string }>;
+	/** Lädt eine Datei in den App-Speicher. Mit `ext` wird die Endung aus dem Dateityp der Antwort bestimmt. */
+	download(o: { url: string; path: string; ext?: string }): Promise<{ path: string; size: number }>;
+	list(o: { dir: string }): Promise<{ files: { name: string; size: number }[] }>;
+	remove(o: { path: string }): Promise<void>;
+	writeText(o: { path: string; text: string }): Promise<void>;
+	readText(o: { path: string }): Promise<{ text?: string }>;
+	usage(): Promise<{ used: number; free: number }>;
+	addListener(event: "state", fn: (s: NativeState) => void): Promise<PluginListenerHandle>;
+	addListener(event: "trackChange", fn: (e: { index: number; id: string }) => void): Promise<PluginListenerHandle>;
+	addListener(event: "ended", fn: (e: { index: number }) => void): Promise<PluginListenerHandle>;
+	addListener(event: "error", fn: (e: { index: number; id: string; message: string }) => void): Promise<PluginListenerHandle>;
+}
+
+const testMode = (() => {
+	try {
+		return localStorage.getItem("verse-m.nativeTest") === "1";
+	} catch {
+		return false;
+	}
+})();
+
+/** Läuft als echte App (oder als Browser-Nachbildung dafür) */
+export const nativeMode = Capacitor.isNativePlatform() || testMode;
+export const isRealApp = Capacitor.isNativePlatform();
+
+// Capacitor ruft die Fabrik bei gleichzeitigen ersten Aufrufen mehrfach auf → Instanz selbst merken
+let webImpl: Promise<unknown> | null = null;
+export const VerseNative = registerPlugin<VerseNativePlugin>("VerseNative", {
+	web: () => (webImpl ??= import("./native-web.ts").then((m) => new m.VerseNativeWeb())) as never,
+});
+
+// ---------------------------------------------------------------------------
+// Dateien im App-Speicher als Bild-/Audio-Adresse
+// ---------------------------------------------------------------------------
+
+let baseDir = "";
+/** Nur für die Browser-Nachbildung: Pfad → blob:-Adresse */
+export const testFileUrls = new Map<string, string>();
+
+export async function initNativeFiles() {
+	if (!nativeMode) return;
+	baseDir = (await VerseNative.getPaths()).base;
+}
+
+/** Adresse, unter der die WebView eine gespeicherte Datei anzeigen kann */
+export function localSrc(rel: string): string {
+	if (!isRealApp) return testFileUrls.get(rel) ?? "";
+	return Capacitor.convertFileSrc(`${baseDir}/${rel}`);
+}
+
+export const readJson = async <T>(path: string): Promise<T | undefined> => {
+	try {
+		const { text } = await VerseNative.readText({ path });
+		return text ? (JSON.parse(text) as T) : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
+export const writeJson = (path: string, value: unknown) => VerseNative.writeText({ path, text: JSON.stringify(value) }).catch(() => {});

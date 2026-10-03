@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-ios
+release
+ios/App/App/public
+ios/App/App/capacitor.config.json
+ios/App/App/config.xml
+ios/DerivedData
+ios/App/build
+*.ipa
