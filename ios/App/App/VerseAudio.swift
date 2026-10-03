@@ -203,14 +203,14 @@ enum EqualizerTap {
             unprepare: tapUnprepare,
             process: tapProcess
         )
-        var tap: MTAudioProcessingTap?
+        var tap: Unmanaged<MTAudioProcessingTap>?
         let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
         guard status == noErr, let tap = tap else {
             state.release()
             return nil
         }
         let params = AVMutableAudioMixInputParameters(track: track)
-        params.audioTapProcessor = tap
+        params.audioTapProcessor = tap.takeRetainedValue()
         let mix = AVMutableAudioMix()
         mix.inputParameters = [params]
         return mix

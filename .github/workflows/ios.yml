@@ -1,4 +1,4 @@
-# Baut die native Verse-App fürs iPhone (unsigniert; AltStore signiert sie beim Installieren mit deiner Apple-ID)
+# Baut die native Verse-App fürs iPhone (unsigniert; Sideloadly/AltStore signiert sie beim Installieren mit deiner Apple-ID)
 name: iPhone-App bauen
 
 on:
@@ -8,6 +8,7 @@ on:
     paths:
       - "src/mobile/**"
       - "src/utils/**"
+      - "src/audio/eq-presets.ts"
       - "ios/**"
       - "mobile.html"
       - "public/**"
@@ -27,10 +28,15 @@ concurrency:
   group: ios-build
   cancel-in-progress: true
 
+# „bash“ ausdrücklich: dann bricht ein fehlgeschlagener Befehl in einer Pipe den Schritt ab
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -68,13 +74,30 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build | tail -n 80
-          test -d build/ios/Build/Products/Release-iphoneos/App.app
+            build > xcodebuild-device.log 2>&1 || { grep -E "error:" xcodebuild-device.log | sort -u | head -60; tail -n 30 xcodebuild-device.log; exit 1; }
+          grep -E "warning: .*/ios/App/" xcodebuild-device.log | sort -u | head -40 || true
+          grep -E "BUILD SUCCEEDED" xcodebuild-device.log
+          test -f build/ios/Build/Products/Release-iphoneos/App.app/App
+          test -f build/ios/Build/Products/Release-iphoneos/App.app/Info.plist
 
       - name: Simulator-Build (zum Testen auf dem Mac)
         run: |
-          xcodebuild             -project ios/App/App.xcodeproj             -scheme App             -configuration Debug             -sdk iphonesimulator             -destination 'generic/platform=iOS Simulator'             -derivedDataPath build/ios-sim             MARKETING_VERSION="$VERSION"             CURRENT_PROJECT_VERSION="${{ github.run_number }}"             ONLY_ACTIVE_ARCH=NO             CODE_SIGN_STYLE=Manual             CODE_SIGN_IDENTITY="-"             DEVELOPMENT_TEAM=""             build | tail -n 30
-          test -d build/ios-sim/Build/Products/Debug-iphonesimulator/App.app
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/ios-sim \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
+            build > xcodebuild-sim.log 2>&1 || { grep -E "error:" xcodebuild-sim.log | sort -u | head -60; tail -n 30 xcodebuild-sim.log; exit 1; }
+          grep -E "BUILD SUCCEEDED" xcodebuild-sim.log
+          test -f build/ios-sim/Build/Products/Debug-iphonesimulator/App.app/Info.plist
 
       - name: Dateien packen
         run: |
@@ -86,6 +109,7 @@ jobs:
           cp "Verse-${VERSION}-${{ github.run_number }}.ipa" Verse.ipa
           (cd sim && zip -qry "../Verse-Simulator-${VERSION}-${{ github.run_number }}.zip" Verse.app)
           ls -la
+          unzip -l Verse.ipa | grep -E "PlugIns/.*appex/Info.plist|App.app/App$" || true
 
       - uses: actions/upload-artifact@v4
         with:
@@ -94,19 +118,25 @@ jobs:
             out/Verse.ipa
             out/Verse-Simulator-*.zip
 
+      # Automatischer Test: im iPhone-Simulator starten, koppeln, abspielen … (Ergebnis + Screenshots als Artefakt)
+      - name: Test im iPhone-Simulator
+        id: simtest
+        run: bash scripts/ci-sim-test.sh
+
       - name: Release anlegen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "ios-${VERSION}-${{ github.run_number }}"             "out/Verse-${VERSION}-${{ github.run_number }}.ipa"             "out/Verse-Simulator-${VERSION}-${{ github.run_number }}.zip"             --title "Verse fürs iPhone ${VERSION} (Build ${{ github.run_number }})"             --notes "iPhone: die .ipa in Verse am PC unter Einstellungen → Handy → „Verse-App installieren“ auswählen. Mac-Simulator: die Simulator-.zip entpacken und Verse.app auf das simulierte iPhone ziehen."
-
-      # Automatischer Test: im iPhone-Simulator starten, koppeln, neu starten (Screenshots als Artefakt)
-      - name: Test im iPhone-Simulator
-        continue-on-error: true
-        run: bash scripts/ci-sim-test.sh
+          gh release create "ios-${VERSION}-${{ github.run_number }}" \
+            "out/Verse-${VERSION}-${{ github.run_number }}.ipa" \
+            "out/Verse-Simulator-${VERSION}-${{ github.run_number }}.zip" \
+            --title "Verse fürs iPhone ${VERSION} (Build ${{ github.run_number }})" \
+            --notes "iPhone: die .ipa mit Sideloadly installieren. Mac-Simulator: die Simulator-.zip entpacken und Verse.app auf das simulierte iPhone ziehen."
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Simulator-Test-${{ github.run_number }}
-          path: ci-out
+          path: |
+            ci-out
+            xcodebuild-*.log

@@ -392,6 +392,7 @@ body[data-amll-lyrics-open] .m-content {
 	box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
 	transition: transform 0.25s var(--spring);
 	isolation: isolate;
+	background: linear-gradient(140deg, var(--accent-9), color-mix(in srgb, var(--accent-9) 40%, #5e5ce6));
 }
 .m-sod:active {
 	transform: scale(0.97);

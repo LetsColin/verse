@@ -22,7 +22,7 @@ echo "Simulator: $DEV"
 xcrun simctl boot "$DEV"
 xcrun simctl bootstatus "$DEV" -b
 xcrun simctl ui "$DEV" appearance dark
-xcrun simctl install "$DEV" out/sim/Verse.app
+xcrun simctl install "$DEV" out/sim/Verse.app || { echo "::error::Installation im Simulator fehlgeschlagen"; exit 1; }
 
 shot() { xcrun simctl io "$DEV" screenshot "$OUT/$1.png" > /dev/null 2>&1; }
 
@@ -48,4 +48,9 @@ xcrun simctl spawn "$DEV" log show --last 5m --style compact --predicate 'proces
 ls -la ~/Library/Logs/DiagnosticReports/ > "$OUT/crashes.txt" 2>&1 || true
 grep "ci-log" "$OUT/server.log" | sed 's/.*m=//' | node -e 'process.stdin.on("data",d=>process.stdout.write(decodeURIComponent(d.toString().replace(/\+/g," "))))' > "$OUT/ergebnis.txt" || true
 cat "$OUT/ergebnis.txt"
+# Release nur, wenn der Selbsttest vollständig und fehlerfrei durchlief
+if ! grep -q "Fertig" "$OUT/ergebnis.txt" || grep -q "FEHLER" "$OUT/ergebnis.txt"; then
+	echo "::error::Selbsttest im Simulator fehlgeschlagen"
+	exit 1
+fi
 exit 0
