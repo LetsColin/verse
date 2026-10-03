@@ -41,11 +41,29 @@ export async function runCiTest(server: string, token: string) {
 		log(`Abspielen: playing=${s.playing} position=${s.position.toFixed(2)} dauer=${s.duration.toFixed(2)} index=${s.index} warteschlange=${s.queueLength}`);
 		log(`Sichtbarer Song: ${store.get(currentSongAtom)?.name}`);
 
+		// Equalizer an (Bass-Boost) – Wiedergabe muss weiterlaufen
+		await VerseNative.setEqualizer({ enabled: true, preamp: -3, gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] });
+		await wait(2500);
+		s = await VerseNative.getState();
+		log(`Equalizer an: playing=${s.playing} position=${s.position.toFixed(2)}`);
+
 		// Kurz vor Schluss springen → der native Player muss nahtlos zum nächsten Song wechseln
 		player.seek(Math.max(0, s.duration - 1.5));
 		await until("nächster Song", () => store.get(currentSongAtom)?.id === lib.songs[1]?.id, 12000);
 		s = await VerseNative.getState();
 		log(`Weiter: index=${s.index} id=${s.id} playing=${s.playing} sichtbar=${store.get(currentSongAtom)?.name}`);
+
+		// Überblenden (3 s): der nächste Song muss vor dem Ende einsetzen
+		await VerseNative.setCrossfade({ seconds: 3 });
+		player.playList(lib.songs, 0);
+		await wait(2500);
+		s = await VerseNative.getState();
+		player.seek(Math.max(0, s.duration - 5));
+		await wait(3200);
+		s = await VerseNative.getState();
+		log(`Überblenden: index=${s.index} id=${s.id} playing=${s.playing} position=${s.position.toFixed(2)} (erwartet: song2, kurz nach dem Start)`);
+		await VerseNative.setCrossfade({ seconds: 0 });
+		await VerseNative.setEqualizer({ enabled: false, preamp: 0, gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
 
 		store.set(isLyricPageOpenedAtom, true);
 		log("Lyrics-Seite offen");

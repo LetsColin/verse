@@ -5,7 +5,7 @@
   <key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
+	<string>de</string>
 	<key>CFBundleDisplayName</key>
         <string>Verse</string>
 	<key>CFBundleExecutable</key>
@@ -88,6 +88,10 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Verse verbindet sich mit deinem PC, um deine Musik abzuspielen.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

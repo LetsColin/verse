@@ -7,6 +7,8 @@ import UIKit
 // Verse – nativer Teil der iPhone-App
 // • Wiedergabe über AVQueuePlayer: der nächste Song liegt schon bereit → nahtlose Übergänge,
 //   läuft im Hintergrund weiter, Sperrbildschirm/Kontrollzentrum/AirPlay
+// • Überblenden: zwei Player („Decks“) – der nächste Song startet leise auf dem anderen Deck
+// • Equalizer (VerseAudio.swift), Live-Aktivität und Siri (VerseLive.swift)
 // • Dateien (Downloads, Cover, Lyrics) im App-Speicher – iOS räumt sie nicht von selbst weg
 
 /// Startpunkt der WebView: meldet das Verse-Plugin an
@@ -73,9 +75,24 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "writeText", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readText", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "usage", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setEqualizer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setCrossfade", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setLiveActivity", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setLyrics", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "takeCommands", returnType: CAPPluginReturnPromise),
     ]
 
-    private let player = AVQueuePlayer()
+    /// Zwei Player für Überblendungen; `player` ist immer der gerade aktive
+    private let decks = [AVQueuePlayer(), AVQueuePlayer()]
+    private var deckIndex = 0
+    private var player: AVQueuePlayer { decks[deckIndex] }
+    private var crossfadeSeconds: Double = 0
+    private var fadingDeck: AVQueuePlayer?
+    private var fadeStart: CFTimeInterval = 0
+    private var fadeTimer: Timer?
+    private var boundaryObserver: (deck: AVQueuePlayer, token: Any)?
+    private let live = LiveActivityController()
+    private var artworkTint = "#E93D82"
     private var items: [QueueItem] = []
     private var index = -1
     private var repeatMode = "off"
@@ -113,21 +130,28 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
     override public func load() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
-        player.automaticallyWaitsToMinimizeStalling = true
-
-        observations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
-            DispatchQueue.main.async {
-                self?.lastTick = CACurrentMediaTime()
-                self?.emitState()
-                self?.updateNowPlaying()
+        for deck in decks {
+            deck.automaticallyWaitsToMinimizeStalling = true
+            observations.append(deck.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
+                DispatchQueue.main.async {
+                    guard let self = self, p === self.player else { return }
+                    self.lastTick = CACurrentMediaTime()
+                    self.emitState()
+                    self.updateNowPlaying()
+                }
+            })
+            observations.append(deck.observe(\.currentItem, options: [.new]) { [weak self] p, _ in
+                DispatchQueue.main.async {
+                    guard let self = self, p === self.player else { return }
+                    self.currentItemChanged()
+                }
+            })
+            _ = deck.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 1000), queue: .main) { [weak self, weak deck] _ in
+                guard let self = self, deck === self.player else { return }
+                self.tick()
             }
-        })
-        observations.append(player.observe(\.currentItem, options: [.new]) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.currentItemChanged() }
-        })
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 1000), queue: .main) { [weak self] _ in
-            self?.tick()
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(commandArrived), name: VerseCommands.notification, object: nil)
 
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(itemEnded(_:)), name: AVPlayerItem.didPlayToEndTimeNotification, object: nil)
@@ -189,7 +213,10 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func clear() {
         finishSession()
-        player.removeAllItems()
+        cancelFade()
+        removeBoundary()
+        for deck in decks { deck.removeAllItems() }
+        live.end()
         items = []
         index = -1
         wantsPlaying = false
@@ -197,7 +224,9 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func makeItem(_ i: Int) -> VerseItem {
-        VerseItem(url: items[i].url, index: i, songId: items[i].id)
+        let item = VerseItem(url: items[i].url, index: i, songId: items[i].id)
+        EqualizerTap.attach(to: item)
+        return item
     }
 
     private func nextIndex(after i: Int) -> Int? {
@@ -209,6 +238,10 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
     private func start(at i: Int, position: Double, play: Bool) {
         guard i >= 0, i < items.count else { return }
         finishSession()
+        cancelFade()
+        removeBoundary()
+        for deck in decks where deck !== player { deck.removeAllItems() }
+        player.volume = 1
         player.removeAllItems()
         index = i
         pendingSeek = position > 0.5 ? position : nil
@@ -228,6 +261,11 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         player.actionAtItemEnd = .advance
+        // Überblenden: der nächste Song startet später auf dem anderen Deck
+        if crossfadeSeconds > 0 {
+            scheduleFade()
+            return
+        }
         guard let cur = player.currentItem as? VerseItem, player.items().count < 2, let n = nextIndex(after: cur.queueIndex) else { return }
         player.insert(makeItem(n), after: cur)
     }
@@ -239,6 +277,11 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         statusObservation = nil
         finishSession()
         guard let cur = cur else {
+            // Überblenden war eingestellt, kam aber nicht zum Zug (z. B. ans Ende gespult) → normal weiter
+            if crossfadeSeconds > 0, wantsPlaying, index >= 0, let n = nextIndex(after: index) {
+                start(at: n, position: 0, play: true)
+                return
+            }
             // Ende der Warteschlange
             wantsPlaying = false
             notify("ended", ["index": index])
@@ -272,6 +315,7 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
             }
             updateNowPlaying()
             emitState()
+            if crossfadeSeconds > 0 { scheduleFade() }
         case .failed:
             handleFailure(item)
         default:
@@ -326,11 +370,13 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func doPause() {
         wantsPlaying = false
+        cancelFade()
         player.pause()
     }
 
     private func skipForward() {
         guard index >= 0 else { return }
+        cancelFade()
         if player.items().count > 1 {
             wantsPlaying = true
             player.advanceToNextItem()
@@ -354,11 +400,166 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func seekTo(_ seconds: Double) {
+        cancelFade()
         player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             DispatchQueue.main.async {
                 self?.emitState()
                 self?.updateNowPlaying()
+                if (self?.crossfadeSeconds ?? 0) > 0 { self?.scheduleFade() }
             }
+        }
+    }
+
+    // MARK: - Überblenden
+
+    private func removeBoundary() {
+        if let b = boundaryObserver { b.deck.removeTimeObserver(b.token) }
+        boundaryObserver = nil
+    }
+
+    /// Zeitpunkt vormerken, an dem der nächste Song einsetzen soll
+    private func scheduleFade() {
+        removeBoundary()
+        guard crossfadeSeconds > 0, repeatMode != "one", fadingDeck == nil,
+              let cur = player.currentItem as? VerseItem, nextIndex(after: cur.queueIndex) != nil else { return }
+        let duration = currentDuration()
+        guard duration > crossfadeSeconds * 2 + 2 else { return }
+        let at = duration - crossfadeSeconds
+        guard currentSeconds() < at - 0.3 else { return }
+        let deck = player
+        let token = deck.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: at, preferredTimescale: 1000))], queue: .main) { [weak self] in
+            self?.beginFade()
+        }
+        boundaryObserver = (deck, token)
+    }
+
+    private func beginFade() {
+        removeBoundary()
+        guard crossfadeSeconds > 0, fadingDeck == nil, wantsPlaying, let n = nextIndex(after: index) else { return }
+        let old = player
+        deckIndex = 1 - deckIndex
+        let fresh = player
+        fresh.removeAllItems()
+        fresh.volume = 0
+        fresh.actionAtItemEnd = .advance
+        fresh.insert(makeItem(n), after: nil)
+        fresh.play()
+        fadingDeck = old
+        fadeStart = CACurrentMediaTime()
+        fadeTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.fadeStep() }
+        RunLoop.main.add(timer, forMode: .common)
+        fadeTimer = timer
+        currentItemChanged()
+    }
+
+    private func fadeStep() {
+        guard let old = fadingDeck else {
+            fadeTimer?.invalidate()
+            return
+        }
+        let p = min(1, (CACurrentMediaTime() - fadeStart) / max(0.5, crossfadeSeconds))
+        // gleich laute Summe (sin/cos), damit es in der Mitte nicht leiser wird
+        player.volume = Float(sin(p * Double.pi / 2))
+        old.volume = Float(cos(p * Double.pi / 2))
+        if p >= 1 { finishFade() }
+    }
+
+    private func finishFade() {
+        fadeTimer?.invalidate()
+        fadeTimer = nil
+        if let old = fadingDeck {
+            old.pause()
+            old.removeAllItems()
+            old.volume = 1
+        }
+        fadingDeck = nil
+        player.volume = 1
+    }
+
+    /// Laufende Überblendung sofort beenden (Spulen, Pause, Songwechsel)
+    private func cancelFade() {
+        if fadingDeck != nil { finishFade() }
+    }
+
+    @objc func setCrossfade(_ call: CAPPluginCall) {
+        let seconds = max(0, min(12, call.getDouble("seconds") ?? 0))
+        DispatchQueue.main.async {
+            self.crossfadeSeconds = seconds
+            self.cancelFade()
+            self.removeBoundary()
+            if let cur = self.player.currentItem {
+                for it in self.player.items() where it !== cur { self.player.remove(it) }
+            }
+            self.enqueueNext()
+            call.resolve()
+        }
+    }
+
+    // MARK: - Equalizer, Live-Aktivität, Siri
+
+    @objc func setEqualizer(_ call: CAPPluginCall) {
+        let gains = (call.getArray("gains") ?? []).compactMap { number($0) }
+        EqualizerSettings.shared.update(enabled: call.getBool("enabled") ?? false, preamp: call.getDouble("preamp") ?? 0, gains: gains)
+        call.resolve()
+    }
+
+    @objc func setLiveActivity(_ call: CAPPluginCall) {
+        let enabled = call.getBool("enabled") ?? true
+        let lyrics = call.getBool("lyrics") ?? true
+        DispatchQueue.main.async {
+            self.live.enabled = enabled
+            self.live.showLyrics = lyrics
+            if enabled { self.updateLive() } else { self.live.end() }
+            call.resolve()
+        }
+    }
+
+    @objc func setLyrics(_ call: CAPPluginCall) {
+        let id = call.getString("id") ?? ""
+        let lines: [(Double, String)] = (call.getArray("lines") ?? []).compactMap { v in
+            guard let o = v as? JSObject, let t = number(o["t"]), let text = o["text"] as? String else { return nil }
+            return (t, text)
+        }
+        DispatchQueue.main.async {
+            self.live.setLyrics(id: id, lines: lines)
+            self.updateLive()
+            call.resolve()
+        }
+    }
+
+    private func updateLive() {
+        guard index >= 0, index < items.count, let cur = player.currentItem as? VerseItem else {
+            live.end()
+            return
+        }
+        let q = items[index]
+        live.update(
+            songId: cur.songId, title: q.title, artist: q.artist,
+            playing: player.timeControlStatus != .paused, elapsed: currentSeconds(), duration: currentDuration(), tint: artworkTint
+        )
+    }
+
+    @objc private func commandArrived() {
+        let list = VerseCommands.take()
+        guard !list.isEmpty else { return }
+        // Die Oberfläche holt sie mit takeCommands ab; ist sie schon bereit, gleich melden
+        pendingCommands.append(contentsOf: list)
+        notifyListeners("command", data: [:])
+    }
+
+    private var pendingCommands: [[String: String]] = []
+
+    @objc func takeCommands(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.pendingCommands.append(contentsOf: VerseCommands.take())
+            let list: JSArray = self.pendingCommands.map { c in
+                var o = JSObject()
+                for (k, v) in c { o[k] = v }
+                return o
+            }
+            self.pendingCommands = []
+            call.resolve(["commands": list])
         }
     }
 
@@ -544,8 +745,10 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
     private func updateNowPlaying() {
         guard index >= 0, index < items.count, player.currentItem != nil else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            live.end()
             return
         }
+        defer { updateLive() }
         let q = items[index]
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: q.title,
@@ -569,9 +772,11 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return }
             let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            let tint = averageColorHex(of: image)
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.artwork = (key, art)
+                self.artworkTint = tint
                 if self.index >= 0, self.index < self.items.count, self.items[self.index].artwork == key { self.updateNowPlaying() }
             }
         }

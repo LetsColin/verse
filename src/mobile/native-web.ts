@@ -216,6 +216,13 @@ export class VerseNativeWeb extends WebPlugin {
 		return { entries };
 	}
 	async showAirPlayPicker() {}
+	async setEqualizer() {}
+	async setCrossfade() {}
+	async setLiveActivity() {}
+	async setLyrics() {}
+	async takeCommands() {
+		return { commands: [] };
+	}
 
 	// --- Dateien -----------------------------------------------------------
 

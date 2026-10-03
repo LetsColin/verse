@@ -34,6 +34,7 @@ import { downloadedAtom, localCoverPath, localSongs } from "./downloads.ts";
 import { lyricsGet, lyricsPut, type StoredLyrics } from "./mdb.ts";
 import { type NativeQueueItem, type NativeState, nativeMode, VerseNative } from "./native.ts";
 import { connectionAtom, type MSong, mobileStore, recordPlay, songMapAtom, streamQualityAtom } from "./store.ts";
+import { crossfadeAtom, eqAtom, liveActivityEnabledAtom, liveActivityLyricsAtom } from "./features.ts";
 
 export const queueAtom = atom<MSong[]>([]);
 export const queueIndexAtom = atom(-1);
@@ -82,6 +83,13 @@ abstract class BasePlayer {
 		store.set(onClickControlThumbAtom, emit(() => store.set(isLyricPageOpenedAtom, false)));
 		store.set(onRequestOpenMenuAtom, emit(() => store.set(songMenuAtom, store.get(currentSongAtom))));
 		store.sub(isLyricPageOpenedAtom, () => this.updatePositionLoop());
+		// Ohne Lyrics bleibt die Cover-Ansicht – sonst landet man in einer leeren Lyrics-Ansicht
+		store.sub(hideLyricViewAtom, () => {
+			if (!store.get(hideLyricViewAtom) && store.get(musicLyricLinesAtom).length === 0) {
+				store.set(hideLyricViewAtom, true);
+				toast("Für diesen Song gibt es keine Lyrics", { toastId: "no-lyrics", autoClose: 1500 });
+			}
+		});
 	}
 
 	// --- Wiedergabe (je nach Variante) -------------------------------------
@@ -482,6 +490,7 @@ class WebPlayer extends BasePlayer {
 const REPEAT_NATIVE = { [RepeatMode.Off]: "off", [RepeatMode.All]: "all", [RepeatMode.One]: "one" } as const;
 
 class NativePlayer extends BasePlayer {
+	applySettings = () => {};
 	private st: NativeState = { playing: false, buffering: false, position: 0, duration: 0, index: -1, id: "" };
 	private stAt = performance.now();
 	private coverObjectUrl = "";
@@ -507,6 +516,33 @@ class NativePlayer extends BasePlayer {
 		});
 		store.sub(repeatModeAtom, () => VerseNative.setRepeat({ mode: REPEAT_NATIVE[store.get(repeatModeAtom)] ?? "off" }));
 		window.addEventListener("pagehide", () => this.saveState());
+		// Klang und Sperrbildschirm an den nativen Player weitergeben
+		const applyEq = () => {
+			const eq = store.get(eqAtom);
+			VerseNative.setEqualizer({ enabled: eq.enabled, preamp: eq.preamp, gains: eq.gains }).catch(() => {});
+		};
+		const applyCrossfade = () => VerseNative.setCrossfade({ seconds: store.get(crossfadeAtom) }).catch(() => {});
+		const applyLive = () =>
+			VerseNative.setLiveActivity({ enabled: store.get(liveActivityEnabledAtom), lyrics: store.get(liveActivityLyricsAtom) }).catch(() => {});
+		store.sub(eqAtom, applyEq);
+		store.sub(crossfadeAtom, applyCrossfade);
+		store.sub(liveActivityEnabledAtom, applyLive);
+		store.sub(liveActivityLyricsAtom, applyLive);
+		// Lyrics-Zeilen für die Live-Aktivität
+		store.sub(musicLyricLinesAtom, () => {
+			const id = store.get(musicIdAtom);
+			const lines = store
+				.get(musicLyricLinesAtom)
+				.filter((l) => !l.isBG)
+				.map((l) => ({ t: l.startTime / 1000, text: l.words.map((w) => w.word).join("").trim() }))
+				.filter((l) => l.text);
+			VerseNative.setLyrics({ id, lines }).catch(() => {});
+		});
+		this.applySettings = () => {
+			applyEq();
+			applyCrossfade();
+			applyLive();
+		};
 	}
 
 	get currentTime() {
@@ -629,6 +665,7 @@ class NativePlayer extends BasePlayer {
 
 	async restore() {
 		const r = this.restoreQueue();
+		this.applySettings();
 		await VerseNative.setRepeat({ mode: REPEAT_NATIVE[store.get(repeatModeAtom)] ?? "off" });
 		const s = await VerseNative.getState().catch(() => null);
 		const q = store.get(queueAtom);

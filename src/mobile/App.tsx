@@ -8,11 +8,14 @@ import { ToastContainer } from "react-toastify";
 import { useCoverColorVars } from "../utils/cover-colors.ts";
 import { setFrameLimit } from "../utils/frame-limit.ts";
 import { pair, pairTokenFromHash } from "./api.ts";
+import { initCommands } from "./commands.ts";
 import { initNativeConnection, loadNativeServer } from "./connection.ts";
 import { refreshDownloaded } from "./downloads.ts";
 import { ciConfig, initNativeFiles, isRealApp, nativeMode } from "./native.ts";
-import { selectTab, stacksAtom, type Tab, tabAtom } from "./nav.ts";
+import { handoffEnabledAtom } from "./features.ts";
+import { navDirAtom, selectTab, stacksAtom, type Tab, tabAtom, type View } from "./nav.ts";
 import { Icon, MiniPlayer, PlayerOverlay, QueueSheet, SongMenu } from "./parts.tsx";
+import { loadSongOfDay, refreshPcNow } from "./pcdata.ts";
 import { currentSongAtom, player } from "./player.ts";
 import {
 	connectEvents,
@@ -26,6 +29,7 @@ import {
 	smoothAnimationsAtom,
 } from "./store.ts";
 import { DownloadsView, HomeView, PairView, SearchView, SettingsView, SongListView } from "./views.tsx";
+import { EqualizerView, QuizView, RecapView } from "./views2.tsx";
 
 function useDarkMode() {
 	const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
@@ -53,6 +57,7 @@ async function bootNative() {
 	await loadCachedLibrary();
 	await refreshDownloaded().catch(() => {});
 	await player.restore();
+	initCommands();
 	await initNativeConnection();
 	player.collectPlays?.();
 	if (ciConfig) import("./ci-test.ts").then((m) => m.runCiTest(ciConfig!.server, ciConfig!.token));
@@ -104,13 +109,30 @@ export const MobileApp: FC = () => {
 	// neue Bibliothek → Infos der Songs in der Warteschlange aktualisieren
 	useEffect(() => player.refreshSongs(), [lib]);
 
-	const top = stacks[tab][stacks[tab].length - 1];
-	let page: React.ReactNode;
-	if (top) page = <SongListView key={JSON.stringify(top)} view={top} />;
-	else if (tab === "home") page = <HomeView />;
-	else if (tab === "search") page = <SearchView />;
-	else if (tab === "downloads") page = <DownloadsView />;
-	else page = <SettingsView />;
+	const handoff = useAtomValue(handoffEnabledAtom);
+	const navDir = useAtomValue(navDirAtom);
+
+	// Song des Tages und „Am PC läuft gerade …“ aktuell halten
+	useEffect(() => {
+		if (conn === "online") loadSongOfDay();
+	}, [conn]);
+	useEffect(() => {
+		if (!handoff || conn !== "online") return;
+		refreshPcNow();
+		const timer = setInterval(() => document.visibilityState === "visible" && refreshPcNow(), 20000);
+		const onVis = () => document.visibilityState === "visible" && refreshPcNow();
+		document.addEventListener("visibilitychange", onVis);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", onVis);
+		};
+	}, [handoff, conn]);
+
+	const stack = stacks[tab];
+	const top = stack[stack.length - 1];
+	const page = top ? renderView(top) : tab === "home" ? <HomeView /> : tab === "search" ? <SearchView /> : tab === "downloads" ? <DownloadsView /> : <SettingsView />;
+	const pageKey = `${tab}:${top ? JSON.stringify(top) : "root"}:${stack.length}`;
+	const tabIndex = TABS.findIndex((t) => t.id === tab);
 
 	return (
 		<Theme appearance={dark ? "dark" : "light"} accentColor="crimson" panelBackground="solid" style={coverVars} hasBackground={false}>
@@ -126,12 +148,20 @@ export const MobileApp: FC = () => {
 					/>
 				) : (
 					<>
-						<main className="m-scroll">{page}</main>
+						<div className="m-ambient" />
+						<div className="m-content">
+							<main className="m-scroll">
+								<div key={pageKey} className={classNames("m-page", `m-anim-${navDir}`)}>
+									{page}
+								</div>
+							</main>
+						</div>
 						<MiniPlayer />
 						<nav className="m-tabbar">
+							<div className="m-tab-indicator" style={{ transform: `translateX(${tabIndex * 100}%)` }} />
 							{TABS.map((t) => (
 								<button type="button" key={t.id} className={classNames(tab === t.id && "active")} onClick={() => selectTab(t.id)}>
-									<Icon name={t.icon} size={24} />
+									<Icon name={t.id === "home" && tab === "home" ? "homeFill" : t.icon} size={23} stroke={tab === t.id ? 2.3 : 2} />
 									<span>{t.label}</span>
 								</button>
 							))}
@@ -146,3 +176,10 @@ export const MobileApp: FC = () => {
 		</Theme>
 	);
 };
+
+function renderView(view: View) {
+	if (view.kind === "recap") return <RecapView />;
+	if (view.kind === "quiz") return <QuizView />;
+	if (view.kind === "equalizer") return <EqualizerView />;
+	return <SongListView view={view} />;
+}

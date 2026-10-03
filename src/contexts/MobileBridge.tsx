@@ -1,9 +1,17 @@
+import { musicPlayingAtom } from "@applemusic-like-lyrics/react-full";
 import { useAtom, useAtomValue } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { atom } from "jotai";
 import { type FC, useEffect } from "react";
-import { db, type PlayRecord } from "../db.ts";
+import { audioEngine } from "../audio/engine.ts";
+import { db, type PlayRecord, type Song } from "../db.ts";
 import type { MobileServerStatus } from "../global";
+import { queueCurrentIndexAtom, queuePlaylistAtom } from "../states/appAtoms.ts";
+import { appStore, queueManager } from "../store.ts";
+import { computeMilestones } from "../utils/milestones.ts";
+import { loadPool, type QuizSetup } from "../utils/quiz.ts";
+import { pickSongOfDay, reasonOf, todayKey } from "../utils/song-of-day.ts";
+import { computeStats } from "../utils/stats.ts";
 
 const opts = { getOnInit: true } as const;
 /** Handy-Zugang (Server für die iPhone-App) */
@@ -133,6 +141,76 @@ const handlers: Record<string, Handler> = {
 		if (!pl) throw new Error("Playlist nicht gefunden");
 		await db.playlists.update(pl.id, { songIds: pl.songIds.filter((id) => id !== songId), updateTime: Date.now() });
 		return { ok: true };
+	},
+	// --- Für die iPhone-App: Rückblick, Meilensteine, Song des Tages, Quiz -------------
+	async stats({ range }) {
+		const now = Date.now();
+		const DAY = 86_400_000;
+		const from =
+			range === "week" ? now - 7 * DAY : range === "month" ? now - 30 * DAY : range === "year" ? new Date(new Date().getFullYear(), 0, 1).getTime() : 0;
+		const bucket = range === "week" || range === "month" ? "day" : "month";
+		return computeStats({ id: String(range), label: "", from, to: now, bucket }, "de");
+	},
+	async milestones() {
+		return computeMilestones();
+	},
+	/** Gleicher Song des Tages wie am PC */
+	async songOfDay() {
+		const today = todayKey();
+		let pick: { date: string; songId: string } | null = null;
+		try {
+			pick = JSON.parse(localStorage.getItem("amll-clone.songOfDay.pick") || "null");
+		} catch {}
+		let song: Song | null | undefined = pick?.date === today ? await db.songs.get(pick.songId) : null;
+		if (!song) song = await pickSongOfDay(today, 0);
+		if (!song) return null;
+		return { songId: song.id, date: today, ...reasonOf(song) };
+	},
+	async quizPool({ setup }) {
+		const pool = await loadPool(setup as QuizSetup);
+		return pool.map((t) => ({
+			id: t.id,
+			title: t.title,
+			artist: t.artist,
+			album: t.album,
+			duration: t.duration,
+			online: t.online,
+			preview: t.preview,
+			coverUrl: t.coverUrl,
+		}));
+	},
+	// --- Am anderen Gerät weiterhören ------------------------------------------------
+	async nowPlaying() {
+		const queue = appStore.get(queuePlaylistAtom);
+		const index = appStore.get(queueCurrentIndexAtom);
+		const song = queue[index];
+		return {
+			songId: song?.id ?? null,
+			position: audioEngine.hasSource ? audioEngine.position : 0,
+			playing: appStore.get(musicPlayingAtom),
+			ids: queue.slice(0, 2000).map((s) => s.id),
+			index,
+		};
+	},
+	async control({ action, ids, index, position }) {
+		if (action === "pause") {
+			if (appStore.get(musicPlayingAtom)) audioEngine.pause();
+			return { ok: true };
+		}
+		if (action === "play") {
+			const songs = (await db.songs.bulkGet((ids as string[]) ?? [])).filter((s): s is Song => !!s);
+			if (!songs.length) throw new Error("Songs nicht gefunden");
+			const i = Math.min(songs.length - 1, Math.max(0, Number(index) || 0));
+			const pos = Number(position) || 0;
+			if (pos > 1) {
+				const seek = () => audioEngine.seek(pos);
+				audioEngine.addEventListener("loaded", seek, { once: true });
+				setTimeout(() => audioEngine.removeEventListener("loaded", seek), 15000);
+			}
+			queueManager.setQueue(songs, undefined, i);
+			return { ok: true };
+		}
+		throw new Error("Unbekannte Aktion");
 	},
 	async playlistCreate({ name, songIds }) {
 		const now = Date.now();

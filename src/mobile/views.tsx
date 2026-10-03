@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import classNames from "classnames";
-import { useAtom, useAtomValue } from "jotai";
-import { type FC, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { type FC, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { matchScore, splitArtists } from "../utils/search.ts";
 import { pair, playlistCoverUrl } from "./api.ts";
@@ -15,10 +15,24 @@ import {
 	storageAtom,
 	syncDownloads,
 } from "./downloads.ts";
-import { nativeMode } from "./native.ts";
-import { goBack, navigate, type SmartId, type View } from "./nav.ts";
+import {
+	crossfadeAtom,
+	eqAtom,
+	handoffEnabledAtom,
+	hapticsAtom,
+	liveActivityEnabledAtom,
+	liveActivityLyricsAtom,
+	quizEnabledAtom,
+	recapEnabledAtom,
+	songOfDayEnabledAtom,
+	swipeGesturesAtom,
+} from "./features.ts";
+import { haptic } from "./haptics.ts";
+import { isRealApp, nativeMode } from "./native.ts";
+import { navigate, type SmartId, type View } from "./nav.ts";
 import { Cover, Icon, MosaicCover, SongRow } from "./parts.tsx";
-import { player } from "./player.ts";
+import { continueFromPc, pcNowAtom, pcNowDismissedAtom, reasonText, sendToPc, songOfDayAtom } from "./pcdata.ts";
+import { currentSongAtom, player } from "./player.ts";
 import {
 	connectionAtom,
 	connectEvents,
@@ -34,33 +48,41 @@ import {
 	songMapAtom,
 	streamQualityAtom,
 } from "./store.ts";
+import { Group, PageHeader, Row, Segment, Switch, SwitchRow } from "./ui.tsx";
+
+export { PageHeader } from "./ui.tsx";
 
 const DAY = 86_400_000;
 
-export const SMART: Record<SmartId, { name: string; gradient: string; pick: (songs: MSong[]) => MSong[] }> = {
+export const SMART: Record<SmartId, { name: string; gradient: string; icon: string; pick: (songs: MSong[]) => MSong[] }> = {
 	fav: {
 		name: "Lieblingssongs",
-		gradient: "linear-gradient(135deg,#ff375f,#ff9f43)",
+		gradient: "linear-gradient(140deg,#ff2d55 0%,#ff6a3d 100%)",
+		icon: "heartFill",
 		pick: (s) => s.filter((x) => x.fav).sort((a, b) => b.fav - a.fav),
 	},
 	recent: {
 		name: "Zuletzt hinzugefügt",
-		gradient: "linear-gradient(135deg,#ff6b6b,#feca57)",
+		gradient: "linear-gradient(140deg,#ff9f0a 0%,#ffd60a 100%)",
+		icon: "plus",
 		pick: (s) => [...s].sort((a, b) => b.addTime - a.addTime).slice(0, 100),
 	},
 	most: {
 		name: "Meistgespielt",
-		gradient: "linear-gradient(135deg,#e93d82,#8e2de2)",
+		gradient: "linear-gradient(140deg,#bf5af2 0%,#5e5ce6 100%)",
+		icon: "chart",
 		pick: (s) => s.filter((x) => x.playCount > 0).sort((a, b) => b.playCount - a.playCount).slice(0, 100),
 	},
 	forgotten: {
 		name: "Lange nicht gehört",
-		gradient: "linear-gradient(135deg,#11998e,#38ef7d)",
+		gradient: "linear-gradient(140deg,#30d158 0%,#40c8e0 100%)",
+		icon: "refresh",
 		pick: (s) => s.filter((x) => x.lastPlayed && x.lastPlayed < Date.now() - 30 * DAY).sort((a, b) => a.lastPlayed - b.lastPlayed).slice(0, 100),
 	},
 	never: {
 		name: "Noch nie gehört",
-		gradient: "linear-gradient(135deg,#f7971e,#ffd200)",
+		gradient: "linear-gradient(140deg,#0a84ff 0%,#40c8e0 100%)",
+		icon: "sparkles",
 		pick: (s) => s.filter((x) => !x.playCount).sort((a, b) => b.addTime - a.addTime),
 	},
 };
@@ -71,89 +93,179 @@ const fmtDuration = (sec: number) => {
 };
 const fmtBytes = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
 
-// ---------------------------------------------------------------------------
-// Kopf einer Seite
-// ---------------------------------------------------------------------------
-
-const ConnectionPill: FC = () => {
-	const conn = useAtomValue(connectionAtom);
-	if (conn === "online") return null;
-	return (
-		<span className={classNames("m-pill", conn)}>
-			{conn === "offline" ? (
-				<>
-					<Icon name="cloudOff" size={14} /> Offline
-				</>
-			) : (
-				"Verbinde …"
-			)}
-		</span>
-	);
+const greeting = () => {
+	const h = new Date().getHours();
+	return h < 5 ? "Gute Nacht" : h < 11 ? "Guten Morgen" : h < 17 ? "Hallo" : h < 22 ? "Guten Abend" : "Gute Nacht";
 };
-
-export const PageHeader: FC<{ title: string; back?: boolean; right?: ReactNode }> = ({ title, back, right }) => (
-	<div className="m-page-head">
-		{back && (
-			<button type="button" className="m-back" onClick={goBack}>
-				<Icon name="back" size={22} /> Zurück
-			</button>
-		)}
-		<div className="m-page-title-row">
-			<h1 className={classNames("m-page-title", back && "small")}>{title}</h1>
-			<ConnectionPill />
-			{right}
-		</div>
-	</div>
-);
 
 // ---------------------------------------------------------------------------
 // Startseite
 // ---------------------------------------------------------------------------
+
+/** „Am PC läuft gerade …“ → hier weiterhören */
+const PcNowBanner: FC = () => {
+	const enabled = useAtomValue(handoffEnabledAtom);
+	const now = useAtomValue(pcNowAtom);
+	const [dismissed, setDismissed] = useAtom(pcNowDismissedAtom);
+	const map = useAtomValue(songMapAtom);
+	const current = useAtomValue(currentSongAtom);
+	const [busy, setBusy] = useState(false);
+	const song = now?.songId ? map.get(now.songId) : undefined;
+	if (!enabled || !now?.playing || !song || dismissed === song.id) return null;
+	return (
+		<div className="m-handoff">
+			<Cover song={song} size={46} radius={10} />
+			<div className="m-handoff-meta">
+				<div className="m-handoff-label">
+					<Icon name="laptop" size={13} /> Läuft gerade am PC
+				</div>
+				<div className="m-song-title">{song.name}</div>
+			</div>
+			<button
+				type="button"
+				className="m-btn primary small"
+				disabled={busy}
+				onClick={async () => {
+					setBusy(true);
+					await continueFromPc();
+					setBusy(false);
+				}}
+			>
+				{current?.id === song.id ? "Übernehmen" : "Hier hören"}
+			</button>
+			<button type="button" className="m-icon-btn" onClick={() => setDismissed(song.id)} aria-label="Ausblenden">
+				<Icon name="close" size={16} />
+			</button>
+		</div>
+	);
+};
+
+const SongOfDayCard: FC = () => {
+	const enabled = useAtomValue(songOfDayEnabledAtom);
+	const sod = useAtomValue(songOfDayAtom);
+	const map = useAtomValue(songMapAtom);
+	const song = sod ? map.get(sod.songId) : undefined;
+	if (!enabled || !sod || !song) return null;
+	return (
+		<div
+			className="m-sod"
+			onClick={() => {
+				haptic("light");
+				player.playList([song], 0);
+			}}
+		>
+			<div className="m-sod-bg">
+				<Cover song={song} size={300} px={300} radius={0} />
+			</div>
+			<div className="m-sod-content">
+				<Cover song={song} size={92} radius={14} />
+				<div className="m-sod-meta">
+					<div className="m-sod-label">
+						<Icon name="sparkles" size={13} /> Song des Tages
+					</div>
+					<div className="m-sod-title">{song.name}</div>
+					<div className="m-sod-sub">{song.artists}</div>
+					<div className="m-sod-reason">{reasonText(sod)}</div>
+				</div>
+				<div className="m-sod-play">
+					<Icon name="play" size={22} />
+				</div>
+			</div>
+		</div>
+	);
+};
+
+const Tile: FC<{ name: string; gradient: string; icon: string; onClick: () => void }> = ({ name, gradient, icon, onClick }) => (
+	<button
+		type="button"
+		className="m-tile"
+		onClick={() => {
+			haptic("light");
+			onClick();
+		}}
+	>
+		<div className="m-tile-art" style={{ background: gradient }}>
+			<Icon name={icon} size={30} stroke={2.2} />
+		</div>
+		<span>{name}</span>
+	</button>
+);
 
 export const HomeView: FC = () => {
 	const lib = useAtomValue(libraryAtom);
 	const offline = useAtomValue(offlinePlaylistsAtom);
 	const downloaded = useAtomValue(downloadedAtom);
 	const conn = useAtomValue(connectionAtom);
-	if (!lib) return <div className="m-empty">Bibliothek wird geladen …</div>;
+	const recap = useAtomValue(recapEnabledAtom);
+	const quiz = useAtomValue(quizEnabledAtom);
+	if (!lib)
+		return (
+			<>
+				<PageHeader title="Verse" />
+				<div className="m-skeleton-list">
+					{Array.from({ length: 6 }, (_, i) => (
+						<div key={i} className="m-skeleton" />
+					))}
+				</div>
+			</>
+		);
 	const playlists = [...lib.playlists].sort((a, b) => b.updateTime - a.updateTime);
 	// Ohne PC nur zeigen, was auch abspielbar ist
 	const offlineOnly = conn !== "online";
 	return (
 		<>
-			<PageHeader title="Verse" />
+			<PageHeader title="Verse" sub={greeting()} />
+			<PcNowBanner />
+			<SongOfDayCard />
 			<div className="m-section-title">Für dich</div>
 			<div className="m-tiles">
 				{(Object.keys(SMART) as SmartId[]).map((id) => (
-					<button type="button" key={id} className="m-tile" onClick={() => navigate({ kind: "smart", id })}>
-						<div className="m-tile-art" style={{ background: SMART[id].gradient }}>
-							{id === "fav" && <Icon name="heartFill" size={34} />}
-						</div>
-						<span>{SMART[id].name}</span>
-					</button>
+					<Tile key={id} name={SMART[id].name} gradient={SMART[id].gradient} icon={SMART[id].icon} onClick={() => navigate({ kind: "smart", id })} />
 				))}
-				<button
-					type="button"
-					className="m-tile"
+				<Tile
+					name="Zufallsmix"
+					gradient="linear-gradient(140deg,#5e5ce6 0%,#ff2d55 100%)"
+					icon="shuffle"
 					onClick={() => {
 						const pool = offlineOnly ? lib.songs.filter((s) => downloaded.has(s.id)) : lib.songs;
 						player.playList(pool, Math.floor(Math.random() * pool.length), true);
 					}}
-				>
-					<div className="m-tile-art" style={{ background: "linear-gradient(135deg,#4b2bd1,#e93d82)" }}>
-						<Icon name="shuffle" size={34} />
-					</div>
-					<span>Zufallsmix</span>
-				</button>
+				/>
 			</div>
+			{(recap || quiz) && (
+				<div className="m-feature-cards">
+					{recap && (
+						<button type="button" className="m-feature-card recap" onClick={() => navigate({ kind: "recap" })}>
+							<Icon name="chart" size={22} />
+							<b>Rückblick</b>
+							<span>Statistik & Meilensteine</span>
+						</button>
+					)}
+					{quiz && (
+						<button type="button" className="m-feature-card quiz" onClick={() => navigate({ kind: "quiz" })}>
+							<Icon name="quiz" size={22} />
+							<b>Song-Quiz</b>
+							<span>Erkennst du den Song?</span>
+						</button>
+					)}
+				</div>
+			)}
 			<div className="m-section-title">Playlists</div>
 			<div className="m-list">
 				{playlists.map((p) => {
 					const isOffline = offline.includes(p.id);
 					const missing = isOffline ? p.songIds.filter((id) => !downloaded.has(id)).length : 0;
 					return (
-						<button type="button" key={p.id} className="m-row" onClick={() => navigate({ kind: "playlist", id: p.id })}>
-							<MosaicCover songIds={p.songIds} size={58} custom={playlistCoverUrl(p) || undefined} />
+						<button
+							type="button"
+							key={p.id}
+							className="m-row"
+							onClick={() => {
+								haptic("light");
+								navigate({ kind: "playlist", id: p.id });
+							}}
+						>
+							<MosaicCover songIds={p.songIds} size={60} radius={12} custom={playlistCoverUrl(p) || undefined} />
 							<div className="m-row-meta">
 								<div className="m-song-title">{p.name}</div>
 								<div className="m-song-sub">
@@ -161,6 +273,7 @@ export const HomeView: FC = () => {
 									{p.songIds.length} Songs
 								</div>
 							</div>
+							<Icon name="chevronRight" size={18} stroke={2.4} className="m-row-chevron" />
 						</button>
 					);
 				})}
@@ -173,7 +286,10 @@ export const HomeView: FC = () => {
 // Songliste (Playlist, intelligente Playlist, Künstler, Album)
 // ---------------------------------------------------------------------------
 
-export const SongListView: FC<{ view: View }> = ({ view }) => {
+type ListView = Extract<View, { kind: "playlist" | "smart" | "artist" | "album" }>;
+
+export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
+	const view = anyView as ListView;
 	const lib = useAtomValue(libraryAtom);
 	const map = useAtomValue(songMapAtom);
 	const downloaded = useAtomValue(downloadedAtom);
@@ -181,14 +297,16 @@ export const SongListView: FC<{ view: View }> = ({ view }) => {
 	const progress = useAtomValue(downloadProgressAtom);
 	const [filter, setFilter] = useState("");
 
-	const { title, songs, cover, offlineKey, playlistId } = useMemo(() => {
+	const { title, songs, cover, glow, offlineKey, playlistId } = useMemo(() => {
 		const all = lib?.songs ?? [];
 		if (view.kind === "playlist") {
 			const pl = lib?.playlists.find((p) => p.id === view.id);
+			const list = (pl?.songIds ?? []).map((id) => map.get(id)).filter((s): s is MSong => !!s);
 			return {
 				title: pl?.name ?? "Playlist",
-				songs: (pl?.songIds ?? []).map((id) => map.get(id)).filter((s): s is MSong => !!s),
-				cover: pl ? <MosaicCover songIds={pl.songIds} size={220} radius={14} custom={playlistCoverUrl(pl) || undefined} /> : null,
+				songs: list,
+				cover: pl ? <MosaicCover songIds={pl.songIds} size={230} radius={18} custom={playlistCoverUrl(pl) || undefined} /> : null,
+				glow: list.find((s) => s.coverV),
 				offlineKey: view.id as number | "fav",
 				playlistId: view.id,
 			};
@@ -200,9 +318,10 @@ export const SongListView: FC<{ view: View }> = ({ view }) => {
 				songs: s.pick(all),
 				cover: (
 					<div className="m-tile-art big" style={{ background: s.gradient }}>
-						{view.id === "fav" && <Icon name="heartFill" size={80} />}
+						<Icon name={s.icon} size={86} stroke={1.8} />
 					</div>
 				),
+				glow: undefined,
 				offlineKey: view.id === "fav" ? ("fav" as const) : null,
 				playlistId: undefined,
 			};
@@ -210,10 +329,12 @@ export const SongListView: FC<{ view: View }> = ({ view }) => {
 		if (view.kind === "artist") {
 			const n = view.name.toLowerCase();
 			const list = all.filter((s) => splitArtists(s.artists).some((a) => a.toLowerCase() === n));
-			return { title: view.name, songs: list, cover: <Cover song={list.find((s) => s.coverV)} size={220} radius={110} />, offlineKey: null, playlistId: undefined };
+			const c = list.find((s) => s.coverV);
+			return { title: view.name, songs: list, cover: <Cover song={c} size={230} radius={115} />, glow: c, offlineKey: null, playlistId: undefined };
 		}
 		const list = all.filter((s) => s.album === view.name);
-		return { title: view.name, songs: list, cover: <Cover song={list.find((s) => s.coverV)} size={220} radius={14} />, offlineKey: null, playlistId: undefined };
+		const c = list.find((s) => s.coverV);
+		return { title: view.name, songs: list, cover: <Cover song={c} size={230} radius={18} />, glow: c, offlineKey: null, playlistId: undefined };
 	}, [view, lib, map]);
 
 	const shown = useMemo(() => {
@@ -225,10 +346,13 @@ export const SongListView: FC<{ view: View }> = ({ view }) => {
 	const listRef = useRef<HTMLDivElement>(null);
 	const [margin, setMargin] = useState(0);
 	useLayoutEffect(() => {
-		setMargin(listRef.current?.offsetTop ?? 0);
+		const el = listRef.current;
+		const scroller = document.querySelector(".m-scroll");
+		if (!el || !scroller) return;
+		setMargin(el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop);
 	});
 	const scrollEl = () => document.querySelector(".m-scroll") as HTMLElement | null;
-	const virtualizer = useVirtualizer({ count: shown.length, getScrollElement: scrollEl, estimateSize: () => 64, overscan: 8, scrollMargin: margin });
+	const virtualizer = useVirtualizer({ count: shown.length, getScrollElement: scrollEl, estimateSize: () => 66, overscan: 8, scrollMargin: margin });
 
 	const isOffline = offlineKey !== null && offline.includes(offlineKey);
 	const missing = isOffline ? songs.filter((s) => !downloaded.has(s.id)).length : 0;
@@ -236,9 +360,14 @@ export const SongListView: FC<{ view: View }> = ({ view }) => {
 
 	return (
 		<>
-			<PageHeader title="" back />
+			<PageHeader title={title} back large={false} />
 			<div className="m-hero">
-				{cover}
+				{glow && (
+					<div className="m-hero-glow">
+						<Cover song={glow} size={240} px={300} radius={0} />
+					</div>
+				)}
+				<div className="m-hero-cover">{cover}</div>
 				<h2>{title}</h2>
 				<div className="m-muted">
 					{songs.length} Songs · {fmtDuration(total)}
@@ -260,6 +389,7 @@ export const SongListView: FC<{ view: View }> = ({ view }) => {
 								toast.info("Downloads gehen nur über die Tailscale-Adresse (https).");
 								return;
 							}
+							haptic(isOffline ? "light" : "success");
 							setPlaylistOffline(offlineKey, !isOffline);
 						}}
 					>
@@ -325,7 +455,7 @@ export const SearchView: FC = () => {
 	return (
 		<>
 			<PageHeader title="Suchen" />
-			<div className="m-filter big">
+			<div className="m-filter big sticky">
 				<Icon name="search" size={18} />
 				<input autoFocus={false} placeholder="Songs, Künstler, Alben, Playlists" value={q} onChange={(e) => setQ(e.target.value)} />
 				{q && (
@@ -334,36 +464,45 @@ export const SearchView: FC = () => {
 					</button>
 				)}
 			</div>
+			{!results && lib && (
+				<div className="m-empty">
+					<Icon name="search" size={40} stroke={1.6} />
+					<div>{lib.songs.length.toLocaleString("de-DE")} Songs durchsuchen</div>
+				</div>
+			)}
 			{results && (
-				<>
+				<div className="m-fade-in">
+					{results.artists.length > 0 && <div className="m-section-title">Künstler</div>}
+					{results.artists.length > 0 && (
+						<div className="m-artists">
+							{results.artists.map(([name, s]) => (
+								<button type="button" key={name} className="m-artist" onClick={() => navigate({ kind: "artist", name })}>
+									<Cover song={s} size={76} radius={38} />
+									<span>{name}</span>
+								</button>
+							))}
+						</div>
+					)}
 					{results.playlists.length > 0 && <div className="m-section-title">Playlists</div>}
 					{results.playlists.map((p) => (
 						<button type="button" key={p.id} className="m-row" onClick={() => navigate({ kind: "playlist", id: p.id })}>
-							<MosaicCover songIds={p.songIds} size={48} custom={playlistCoverUrl(p) || undefined} />
+							<MosaicCover songIds={p.songIds} size={50} custom={playlistCoverUrl(p) || undefined} />
 							<div className="m-row-meta">
 								<div className="m-song-title">{p.name}</div>
 								<div className="m-song-sub">Playlist · {p.songIds.length} Songs</div>
 							</div>
-						</button>
-					))}
-					{results.artists.length > 0 && <div className="m-section-title">Künstler</div>}
-					{results.artists.map(([name, s]) => (
-						<button type="button" key={name} className="m-row" onClick={() => navigate({ kind: "artist", name })}>
-							<Cover song={s} size={48} radius={24} />
-							<div className="m-row-meta">
-								<div className="m-song-title">{name}</div>
-								<div className="m-song-sub">Künstler</div>
-							</div>
+							<Icon name="chevronRight" size={18} stroke={2.4} className="m-row-chevron" />
 						</button>
 					))}
 					{results.albums.length > 0 && <div className="m-section-title">Alben</div>}
 					{results.albums.map(([name, s]) => (
 						<button type="button" key={name} className="m-row" onClick={() => navigate({ kind: "album", name })}>
-							<Cover song={s} size={48} />
+							<Cover song={s} size={50} />
 							<div className="m-row-meta">
 								<div className="m-song-title">{name}</div>
 								<div className="m-song-sub">Album · {s.artists}</div>
 							</div>
+							<Icon name="chevronRight" size={18} stroke={2.4} className="m-row-chevron" />
 						</button>
 					))}
 					{results.songs.length > 0 && <div className="m-section-title">Songs</div>}
@@ -373,7 +512,7 @@ export const SearchView: FC = () => {
 					{!results.songs.length && !results.artists.length && !results.albums.length && !results.playlists.length && (
 						<div className="m-empty">Nichts gefunden.</div>
 					)}
-				</>
+				</div>
 			)}
 		</>
 	);
@@ -406,13 +545,19 @@ export const DownloadsView: FC = () => {
 	return (
 		<>
 			<PageHeader title="Downloads" />
-			<div className="m-card">
-				<div className="m-row-between">
-					<span>{downloaded.size} Songs auf dem iPhone</span>
-					{storage && <span className="m-muted">{fmtBytes(storage.used)}</span>}
+			<div className="m-card m-dl-card">
+				<div className="m-dl-stat">
+					<b>{downloaded.size}</b>
+					<span>Songs auf dem iPhone</span>
 				</div>
+				{storage && (
+					<div className="m-dl-stat">
+						<b>{fmtBytes(storage.used)}</b>
+						<span>belegt</span>
+					</div>
+				)}
 				{progress.running && (
-					<>
+					<div className="m-dl-progress">
 						<div className="m-progress">
 							<div style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
 						</div>
@@ -420,7 +565,7 @@ export const DownloadsView: FC = () => {
 							Lädt {progress.done + 1} von {progress.total}
 							{progress.current ? `: ${progress.current}` : ""}
 						</div>
-					</>
+					</div>
 				)}
 				{!progress.running && progress.failed > 0 && <div className="m-muted small">{progress.failed} Songs konnten nicht geladen werden.</div>}
 			</div>
@@ -431,7 +576,13 @@ export const DownloadsView: FC = () => {
 				const name = id === "fav" ? "Lieblingssongs" : (pl?.name ?? "Gelöschte Playlist");
 				return (
 					<div key={String(id)} className="m-row">
-						{pl ? <MosaicCover songIds={pl.songIds} size={48} /> : <div className="m-tile-art small" style={{ background: SMART.fav.gradient }} />}
+						{pl ? (
+							<MosaicCover songIds={pl.songIds} size={50} />
+						) : (
+							<div className="m-tile-art small" style={{ background: SMART.fav.gradient }}>
+								<Icon name="heartFill" size={20} />
+							</div>
+						)}
 						<div className="m-row-meta" onClick={() => navigate(id === "fav" ? { kind: "smart", id: "fav" } : { kind: "playlist", id })}>
 							<div className="m-song-title">{name}</div>
 						</div>
@@ -468,21 +619,11 @@ export const DownloadsView: FC = () => {
 // Einstellungen
 // ---------------------------------------------------------------------------
 
-const QualityPicker: FC<{ value: string; onChange: (v: "original" | "high" | "low") => void }> = ({ value, onChange }) => (
-	<div className="m-segment">
-		{(
-			[
-				["original", "Original"],
-				["high", "Hoch"],
-				["low", "Datensparen"],
-			] as const
-		).map(([v, label]) => (
-			<button type="button" key={v} className={value === v ? "on" : ""} onClick={() => onChange(v)}>
-				{label}
-			</button>
-		))}
-	</div>
-);
+const QUALITIES = [
+	["original", "Original"],
+	["high", "Hoch"],
+	["low", "Datensparen"],
+] as const;
 
 export const SettingsView: FC = () => {
 	const conn = useAtomValue(connectionAtom);
@@ -491,103 +632,165 @@ export const SettingsView: FC = () => {
 	const [quality, setQuality] = useAtom(streamQualityAtom);
 	const [dlQuality, setDlQuality] = useAtom(downloadQualityAtom);
 	const [smooth, setSmooth] = useAtom(smoothAnimationsAtom);
+	const [crossfade, setCrossfade] = useAtom(crossfadeAtom);
+	const eq = useAtomValue(eqAtom);
 	const active = useAtomValue(activeServerAtom);
 	const appBuild = useAtomValue(appBuildAtom);
 	const pcBuild = useAtomValue(pcAppBuildAtom);
+	const current = useAtomValue(currentSongAtom);
+	const setDismissed = useSetAtom(pcNowDismissedAtom);
 	const updateReady = !!appBuild && !!pcBuild && Number(pcBuild.build) > Number(appBuild.build);
 	const standalone =
 		nativeMode || (navigator as Navigator & { standalone?: boolean }).standalone || matchMedia("(display-mode: standalone)").matches;
+	const sync = () => {
+		haptic("light");
+		if (nativeMode) {
+			reconnect().then(() => syncDownloads());
+			return;
+		}
+		connectEvents();
+		loadLibrary().then(() => flushPending());
+		syncDownloads();
+	};
 	return (
 		<>
 			<PageHeader title="Einstellungen" />
-			<div className="m-card">
-				<div className="m-row-between">
+
+			<div className="m-pc-card">
+				<div className="m-pc-icon">
+					<Icon name="laptop" size={26} />
+				</div>
+				<div className="m-pc-meta">
 					<b>{name || "Verse-PC"}</b>
-					<span className={classNames("m-pill", conn)}>
-						{conn === "online" ? "Verbunden" : conn === "offline" ? "Offline" : conn === "unpaired" ? "Nicht gekoppelt" : "Verbinde …"}
+					<span className={classNames("m-pc-status", conn)}>
+						<i />
+						{conn === "online"
+							? nativeMode && active
+								? /^https:/.test(active)
+									? "Verbunden über Tailscale"
+									: "Verbunden im Heimnetz"
+								: "Verbunden"
+							: conn === "offline"
+								? "Offline – verbindet sich von selbst"
+								: conn === "unpaired"
+									? "Nicht gekoppelt"
+									: "Verbinde …"}
 					</span>
+					<span className="m-muted small">{pending > 0 ? `${pending} Änderungen warten auf den PC` : "Alles synchronisiert"}</span>
 				</div>
-				{nativeMode && active && conn === "online" && (
-					<div className="m-muted small">
-						{/^https:/.test(active) ? "Über Tailscale" : "Im Heimnetz"} · {active.replace(/^https?:\/\//, "")}
-					</div>
-				)}
-				{nativeMode && conn === "offline" && (
-					<div className="m-muted small">PC aus oder Tailscale getrennt – Verse verbindet sich von selbst, sobald er wieder erreichbar ist.</div>
-				)}
-				<div className="m-muted small">
-					{pending > 0 ? `${pending} Änderungen werden übertragen, sobald der PC erreichbar ist.` : "Alles synchronisiert."}
-				</div>
-				<button
-					type="button"
-					className="m-btn small"
-					onClick={() => {
-						connectEvents();
-						loadLibrary().then(() => flushPending());
-						syncDownloads();
-					}}
-				>
-					Jetzt synchronisieren
+				<button type="button" className="m-icon-btn round" onClick={sync} aria-label="Jetzt synchronisieren">
+					<Icon name="refresh" size={19} />
 				</button>
 			</div>
+			{nativeMode && conn === "unpaired" && <PairForm />}
 
-			<div className="m-section-title">Streaming-Qualität</div>
-			<div className="m-card">
-				<QualityPicker value={quality} onChange={setQuality} />
-				<div className="m-muted small">Original = Datei wie am PC. „Datensparen“ (AAC 128 kbit/s) für mobile Daten.</div>
-			</div>
-			<div className="m-section-title">Download-Qualität</div>
-			<div className="m-card">
-				<QualityPicker value={dlQuality} onChange={setDlQuality} />
-				<div className="m-muted small">Gilt für neue Downloads. „Hoch“ (AAC 256 kbit/s) spart Platz bei verlustfreien Dateien.</div>
-			</div>
+			<Group title="Am anderen Gerät weiterhören">
+				<Row
+					icon="laptop"
+					color="blue"
+					label="Vom PC übernehmen"
+					sub="PC pausieren, hier an derselben Stelle weiter"
+					onClick={() => {
+						setDismissed(null);
+						continueFromPc();
+					}}
+					chevron
+				/>
+				<Row icon="phone" color="indigo" label="Am PC weiterhören" sub={current ? current.name : "Gerade läuft nichts"} onClick={current ? sendToPc : undefined} chevron={!!current} />
+				<SwitchRow atom={handoffEnabledAtom} icon="sparkles" color="purple" label="Hinweis auf der Startseite" sub="Zeigt, was gerade am PC läuft" />
+			</Group>
 
-			<div className="m-section-title">Darstellung</div>
-			<div className="m-card">
-				<label className="m-row-between">
-					<span>Flüssigere Lyrics (120 Hz)</span>
-					<input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} />
-				</label>
-				<div className="m-muted small">Aus = 60 Bilder pro Sekunde, schont den Akku.</div>
-			</div>
+			<Group title="Klang">
+				<Row
+					icon="sliders"
+					color="pink"
+					label="Equalizer"
+					right={<span className="m-grow-value">{eq.enabled ? "An" : "Aus"}</span>}
+					onClick={() => navigate({ kind: "equalizer" })}
+					chevron
+				/>
+				<Row
+					icon="wave"
+					color="orange"
+					label="Überblenden"
+					sub={crossfade ? `${crossfade} Sekunden` : "Aus – Songs gehen nahtlos ineinander über"}
+					right={<Switch checked={crossfade > 0} onChange={(v) => setCrossfade(v ? 6 : 0)} />}
+				/>
+				{crossfade > 0 && (
+					<div className="m-grow slider">
+						<input
+							type="range"
+							min={1}
+							max={12}
+							step={1}
+							value={crossfade}
+							onChange={(e) => setCrossfade(Number(e.target.value))}
+							style={{ "--p": `${((crossfade - 1) / 11) * 100}%` } as React.CSSProperties}
+						/>
+					</div>
+				)}
+			</Group>
+
+			<Group title="Streaming-Qualität" footer="Original = Datei wie am PC. „Datensparen“ (AAC 128 kbit/s) für mobile Daten.">
+				<div className="m-grow">
+					<Segment value={quality} options={QUALITIES} onChange={setQuality} />
+				</div>
+			</Group>
+			<Group title="Download-Qualität" footer="Gilt für neue Downloads. „Hoch“ (AAC 256 kbit/s) spart Platz bei verlustfreien Dateien.">
+				<div className="m-grow">
+					<Segment value={dlQuality} options={QUALITIES} onChange={setDlQuality} />
+				</div>
+			</Group>
+
+			<Group title="Funktionen">
+				<SwitchRow atom={songOfDayEnabledAtom} icon="sparkles" color="yellow" label="Song des Tages" />
+				<SwitchRow atom={recapEnabledAtom} icon="chart" color="green" label="Rückblick & Meilensteine" />
+				<SwitchRow atom={quizEnabledAtom} icon="quiz" color="purple" label="Song-Quiz" />
+				<SwitchRow atom={swipeGesturesAtom} icon="hand" color="teal" label="Wischgesten" sub="Song nach rechts = als Nächstes, nach links = Warteschlange" />
+				{isRealApp && <SwitchRow atom={hapticsAtom} icon="vibrate" color="gray" label="Vibration bei Aktionen" />}
+				{isRealApp && (
+					<SwitchRow atom={liveActivityEnabledAtom} icon="lockScreen" color="indigo" label="Live-Aktivität" sub="Song und Fortschritt auf dem Sperrbildschirm" />
+				)}
+				{isRealApp && <SwitchRow atom={liveActivityLyricsAtom} icon="mic" color="red" label="Lyrics in der Live-Aktivität" sub="Aktuelle Zeile mitlesen" />}
+			</Group>
+
+			<Group title="Darstellung">
+				<Row icon="gauge" color="blue" label="Flüssigere Lyrics (120 Hz)" sub="Aus = 60 Bilder pro Sekunde, schont den Akku" right={<Switch checked={smooth} onChange={setSmooth} />} />
+			</Group>
+
+			{isRealApp && (
+				<Group title="Siri & Kurzbefehle" footer="Funktioniert auch in der Kurzbefehle-App und auf dem Sperrbildschirm.">
+					<Row icon="mic" color="gray" label="„Hey Siri, spiel Lieblingssongs in Verse“" />
+					<Row icon="mic" color="gray" label="„Hey Siri, Zufallsmix in Verse“" />
+					<Row icon="mic" color="gray" label="„Hey Siri, spiel einen Song in Verse“" sub="Siri fragt dann nach dem Titel" />
+				</Group>
+			)}
 
 			{!standalone && (
-				<>
-					<div className="m-section-title">Als App installieren</div>
-					<div className="m-card">
-						<p>
-							Tippe in Safari auf <b>Teilen</b> (Quadrat mit Pfeil) und dann auf <b>„Zum Home-Bildschirm“</b>. Danach startet Verse wie eine
-							normale App – mit Downloads und Sperrbildschirm-Steuerung.
+				<Group title="Als App installieren">
+					<div className="m-grow">
+						<p className="m-muted small" style={{ margin: 0 }}>
+							Tippe in Safari auf <b>Teilen</b> (Quadrat mit Pfeil) und dann auf <b>„Zum Home-Bildschirm“</b>.
 						</p>
 					</div>
-				</>
+				</Group>
 			)}
 
 			{nativeMode && conn !== "unpaired" && (
-				<>
-					<div className="m-section-title">Verse-App</div>
-					<div className="m-card">
-						<div className="m-row-between">
-							<span>Version</span>
-							<span className="m-muted">{appBuild ? `${appBuild.version} (${appBuild.build})` : "–"}</span>
-						</div>
-						{updateReady && (
-							<div className="m-muted small">
-								<b>Neue Version {pcBuild?.version} ({pcBuild?.build}) bereit.</b> Öffne AltStore und tippe bei Verse auf „Aktualisieren“.
-							</div>
-						)}
-						<button
-							type="button"
-							className="m-btn small danger"
-							onClick={() => {
-								if (confirm("Verbindung zum PC trennen? Downloads bleiben erhalten.")) forgetServer();
-							}}
-						>
-							Mit anderem PC koppeln
-						</button>
-					</div>
-				</>
+				<Group title="Verse-App" footer={updateReady ? `Neue Version ${pcBuild?.version} (${pcBuild?.build}) bereit – mit Sideloadly installieren.` : undefined}>
+					<Row icon="phone" color="gray" label="Version" right={<span className="m-grow-value">{appBuild ? `${appBuild.version} (${appBuild.build})` : "–"}</span>} />
+					<Row
+						icon="close"
+						color="red"
+						label="Mit anderem PC koppeln"
+						danger
+						onClick={() => {
+							if (confirm("Verbindung zum PC trennen? Downloads bleiben erhalten.")) forgetServer();
+						}}
+					/>
+				</Group>
 			)}
+			<div className="m-footer-space" />
 		</>
 	);
 };
@@ -605,6 +808,7 @@ const PairForm: FC = () => {
 		setBusy(true);
 		try {
 			const name = await pairWithPin(address, pin);
+			haptic("success");
 			toast.success(`Mit „${name}“ verbunden`);
 		} catch (e) {
 			toast.error((e as { status?: number }).status === 403 ? "Der Code stimmt nicht oder ist abgelaufen." : "PC nicht erreichbar. Ist Tailscale an?");
@@ -644,7 +848,7 @@ const NativePairView: FC = () => {
 	const [manual, setManual] = useState(false);
 	return (
 		<div className="m-pair">
-			<img src="/icon-192.png" alt="" width={84} height={84} style={{ borderRadius: 20 }} />
+			<img src="/icon-192.png" alt="" width={92} height={92} className="m-pair-icon" />
 			<h1>Willkommen bei Verse</h1>
 			<p className="m-muted">
 				Öffne am PC in Verse <b>Einstellungen → Handy</b> und scanne den QR-Code für die <b>Verse-App</b> mit der Kamera deines iPhones. Verse
@@ -682,7 +886,7 @@ const WebPairView: FC<{ onPaired: () => void }> = ({ onPaired }) => {
 	};
 	return (
 		<div className="m-pair">
-			<img src="/icon-192.png" alt="" width={84} height={84} style={{ borderRadius: 20 }} />
+			<img src="/icon-192.png" alt="" width={92} height={92} className="m-pair-icon" />
 			<h1>Mit Verse verbinden</h1>
 			<p className="m-muted">
 				Öffne am PC in Verse <b>Einstellungen → Handy</b> und tippe auf „Code anzeigen“. Gib den 6-stelligen Code hier ein.

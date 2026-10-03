@@ -44,6 +44,16 @@ export interface VerseNativePlugin {
 	getState(): Promise<NativeState>;
 	takePlayLog(): Promise<{ entries: PlayLogEntry[] }>;
 	showAirPlayPicker(): Promise<void>;
+	/** Equalizer: 10 Bänder (31 Hz … 16 kHz) in dB */
+	setEqualizer(o: { enabled: boolean; preamp: number; gains: number[] }): Promise<void>;
+	/** Überblenden in Sekunden (0 = nahtlos) */
+	setCrossfade(o: { seconds: number }): Promise<void>;
+	/** Live-Aktivität auf dem Sperrbildschirm */
+	setLiveActivity(o: { enabled: boolean; lyrics: boolean }): Promise<void>;
+	/** Lyrics-Zeilen des aktuellen Songs für die Live-Aktivität (Zeit in Sekunden) */
+	setLyrics(o: { id: string; lines: { t: number; text: string }[] }): Promise<void>;
+	/** Befehle von Siri/Kurzbefehlen abholen */
+	takeCommands(): Promise<{ commands: { action?: string; query?: string }[] }>;
 	getPaths(): Promise<{ base: string; ciServer?: string; ciToken?: string }>;
 	/** Lädt eine Datei in den App-Speicher. Mit `ext` wird die Endung aus dem Dateityp der Antwort bestimmt. */
 	download(o: { url: string; path: string; ext?: string }): Promise<{ path: string; size: number }>;
@@ -56,6 +66,7 @@ export interface VerseNativePlugin {
 	addListener(event: "trackChange", fn: (e: { index: number; id: string }) => void): Promise<PluginListenerHandle>;
 	addListener(event: "ended", fn: (e: { index: number }) => void): Promise<PluginListenerHandle>;
 	addListener(event: "error", fn: (e: { index: number; id: string; message: string }) => void): Promise<PluginListenerHandle>;
+	addListener(event: "command", fn: () => void): Promise<PluginListenerHandle>;
 }
 
 const testMode = (() => {

@@ -2,6 +2,7 @@ import { atom, createStore } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { toast } from "react-toastify";
 import { ApiError, api, currentServer, eventsUrl, post, type Quality } from "./api.ts";
+import { FEATURE_ATOMS } from "./features.ts";
 import { kvGet, kvSet, type PendingKind, pendingQueue } from "./mdb.ts";
 import { nativeMode } from "./native.ts";
 
@@ -58,6 +59,7 @@ const PERSISTED = [
 	["dlQuality", downloadQualityAtom],
 	["offline", offlinePlaylistsAtom],
 	["fps120", smoothAnimationsAtom],
+	...FEATURE_ATOMS,
 ] as const;
 
 export async function restoreNativeSettings() {

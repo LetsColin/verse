@@ -345,6 +345,13 @@ async function handleApi(req, res, url) {
 		}
 	}
 
+	// Weitere Daten für die App (Rückblick, Meilensteine, Song des Tages, Quiz, PC-Steuerung)
+	m = /^\/api\/call\/(stats|milestones|songOfDay|quizPool|nowPlaying|control)$/.exec(p);
+	if (m && req.method === "POST") {
+		const body = await readBody(req);
+		return sendJson(req, res, 200, (await options.request(m[1], body)) ?? null);
+	}
+
 	if (req.method === "POST") {
 		const body = await readBody(req);
 		const actions = {
