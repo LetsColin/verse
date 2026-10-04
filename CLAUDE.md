@@ -33,6 +33,10 @@ Wichtige Entscheidungen:
 
 ## Bauen und Prüfen
 
+**PC-Version bearbeiten (geprüft mit einer frischen Kopie aus GitHub):** Der gesamte Quellcode steht in `src/` (Oberfläche, Datenbank, Seiten) und `electron/` (Hauptprozess, Handy-Server).
+Ohne Windows laufen: `npm ci --ignore-scripts && npx patch-package`, dann `npx tsc --noEmit -p tsconfig.json`, `npx vite build` und `npm test`.
+Nur unter Windows gehen: Starten zum Ansehen (`npm run dev`) und der Installer (`npm run dist`). Fertige PC-Installer liegen als Release `pc-<Version>` auf GitHub (nur zum Herunterladen, nicht zum Bearbeiten).
+
 - PC: `npm run dist` (nur Windows, erzeugt `release/Verse-Setup-<Version>.exe`), Tests: `npm test`, Typen: `npx tsc --noEmit -p tsconfig.json`.
 - iPhone: wird **ausschließlich auf GitHub gebaut** (`.github/workflows/ios.yml`, macos-15). Push auf `main` mit Änderungen in `src/mobile`, `ios`, … startet den Lauf:
   unsignierte `.ipa` + Simulator-Version, danach **Selbsttest im iPhone-Simulator** (koppeln, abspielen, Equalizer, Überblenden, Pegel, Cover der Live-Aktivität, Downloads).
