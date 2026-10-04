@@ -54,6 +54,8 @@ export interface VerseNativePlugin {
 	setAirPlayButton(o: { visible: boolean; x?: number; y?: number; width?: number; height?: number }): Promise<void>;
 	/** Aktuelle Tonausgabe (iPhone, Kopfhörer, Bluetooth, AirPlay …) */
 	getRoute(): Promise<AudioRoute>;
+	/** Bild über das iOS-Teilen-Menü teilen (Base64-PNG) */
+	shareImage(o: { data: string; name: string }): Promise<void>;
 	/** Nur für den Selbsttest: Pegelmessung und Live-Aktivität */
 	debugLive(): Promise<Record<string, unknown>>;
 	/** Equalizer: 10 Bänder (31 Hz … 16 kHz) in dB */
@@ -131,5 +133,29 @@ export const readJson = async <T>(path: string): Promise<T | undefined> => {
 		return undefined;
 	}
 };
+
+/** Bild teilen: in der App über das iOS-Teilen-Menü, im Browser über „Teilen“ bzw. als Download */
+export async function shareImage(png: Blob, name: string) {
+	if (isRealApp) {
+		const data = await new Promise<string>((resolve, reject) => {
+			const r = new FileReader();
+			r.onload = () => resolve(String(r.result).split(",")[1] ?? "");
+			r.onerror = () => reject(r.error);
+			r.readAsDataURL(png);
+		});
+		await VerseNative.shareImage({ data, name });
+		return;
+	}
+	const file = new File([png], name, { type: "image/png" });
+	if (navigator.canShare?.({ files: [file] })) {
+		await navigator.share({ files: [file] }).catch(() => {});
+		return;
+	}
+	const a = document.createElement("a");
+	a.href = URL.createObjectURL(png);
+	a.download = name;
+	a.click();
+	setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 
 export const writeJson = (path: string, value: unknown) => VerseNative.writeText({ path, text: JSON.stringify(value) }).catch(() => {});

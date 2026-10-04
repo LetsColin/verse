@@ -65,6 +65,7 @@ const QuizPage = lazy(() => import("./pages/QuizPage.tsx"));
 const SmartPlaylistPage = lazy(() => import("./pages/SmartPlaylistPage.tsx"));
 const ArtistPage = lazy(() => import("./pages/CollectionPage.tsx").then((m) => ({ default: m.ArtistPage })));
 const AlbumPage = lazy(() => import("./pages/CollectionPage.tsx").then((m) => ({ default: m.AlbumPage })));
+const EraPage = lazy(() => import("./pages/CollectionPage.tsx").then((m) => ({ default: m.EraPage })));
 const WSRecvPage = lazy(() => import("./pages/WSPages.tsx").then((m) => ({ default: m.WSRecvPage })));
 const WSSendPage = lazy(() => import("./pages/WSPages.tsx").then((m) => ({ default: m.WSSendPage })));
 
@@ -322,6 +323,7 @@ const router = createHashRouter([
 			{ path: "smart/:kind", element: <SmartPlaylistPage />, errorElement: <ErrorPage /> },
 			{ path: "artist/:name", element: <ArtistPage />, errorElement: <ErrorPage /> },
 			{ path: "album/:name", element: <AlbumPage />, errorElement: <ErrorPage /> },
+			{ path: "era/:name", element: <EraPage />, errorElement: <ErrorPage /> },
 			{ path: "amll-dev", element: <AmllDevPage />, errorElement: <ErrorPage /> },
 			{ path: "ws/recv", element: <WSRecvPage />, errorElement: <ErrorPage /> },
 			{ path: "ws/send", element: <WSSendPage />, errorElement: <ErrorPage /> },

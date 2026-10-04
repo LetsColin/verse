@@ -86,6 +86,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Damit du deinen Rückblick als Bild in deinen Fotos sichern kannst.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Verse verbindet sich mit deinem PC, um deine Musik abzuspielen.</string>
 	<key>NSSupportsLiveActivities</key>

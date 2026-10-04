@@ -21,6 +21,10 @@ export interface MSong {
 	lossless: boolean;
 	/** Dateiendung am PC (z. B. ".mp3") */
 	ext?: string;
+	/** Ära & Leak-Infos (vom PC) */
+	era?: string;
+	rec?: string;
+	leak?: string;
 }
 export interface MPlaylist {
 	id: number;
@@ -238,6 +242,17 @@ export function removeFromPlaylist(playlistId: number, songId: string) {
 export function createPlaylist(name: string, songIds: string[]) {
 	queueChange("playlistCreate", { name, songIds });
 	toast.success(`Playlist „${name}“ wird angelegt`, { autoClose: 1500 });
+}
+
+/** Ära & Leak-Infos am PC speichern (nur mit Verbindung) und gleich hier anzeigen */
+export async function saveSongInfo(songIds: string[], info: { era: string; rec: string; leak: string }) {
+	await post("/api/call/songInfo", { songIds, era: info.era, recordedAt: info.rec, leakedAt: info.leak });
+	const ids = new Set(songIds);
+	patchLibrary((lib) => ({
+		...lib,
+		songs: lib.songs.map((s) => (ids.has(s.id) ? { ...s, era: info.era || undefined, rec: info.rec || undefined, leak: info.leak || undefined } : s)),
+	}));
+	toast.success("Gespeichert", { autoClose: 1200 });
 }
 
 export function recordPlay(record: { songId: string; time: number; listened: number; counted: boolean }) {

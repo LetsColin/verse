@@ -6,6 +6,8 @@ import { toast } from "react-toastify";
 import { matchScore, splitArtists } from "../utils/search.ts";
 import { coverUrl, pair, playlistCoverUrl } from "./api.ts";
 import { coverColor, gradientColor, heroPalette } from "./colors.ts";
+import { dateValue, eraColors, eraHue } from "../utils/eras-core.ts";
+import { flattenGroups, groupVersions, type VersionRow } from "../utils/versions-core.ts";
 import { activeServerAtom, appBuildAtom, forgetServer, pairWithPin, pcAppBuildAtom, reconnect } from "./connection.ts";
 import {
 	downloadedAtom,
@@ -19,6 +21,8 @@ import {
 import {
 	crossfadeAtom,
 	eqAtom,
+	eraInfoAtom,
+	groupVersionsAtom,
 	handoffEnabledAtom,
 	hapticsAtom,
 	immersiveCoverAtom,
@@ -35,7 +39,7 @@ import {
 import { haptic } from "./haptics.ts";
 import { isRealApp, nativeMode } from "./native.ts";
 import { navigate, type SmartId, type View } from "./nav.ts";
-import { Cover, Icon, MosaicCover, SongRow } from "./parts.tsx";
+import { Cover, Icon, MosaicCover, MVersionBadge, SongRow } from "./parts.tsx";
 import { continueFromPc, pcNowAtom, pcNowDismissedAtom, reasonText, sendToPc, songOfDayAtom } from "./pcdata.ts";
 import { currentSongAtom, player } from "./player.ts";
 import {
@@ -292,7 +296,7 @@ export const HomeView: FC = () => {
 // Songliste (Playlist, intelligente Playlist, Künstler, Album)
 // ---------------------------------------------------------------------------
 
-type ListView = Extract<View, { kind: "playlist" | "smart" | "artist" | "album" }>;
+type ListView = Extract<View, { kind: "playlist" | "smart" | "artist" | "album" | "era" }>;
 
 export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
 	const view = anyView as ListView;
@@ -333,6 +337,25 @@ export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
 				),
 				colorFrom: s.gradient,
 				offlineKey: view.id === "fav" ? ("fav" as const) : null,
+				playlistId: undefined,
+			};
+		}
+		if (view.kind === "era") {
+			const [c1, c2] = eraColors(view.name);
+			const gradient = `linear-gradient(140deg,${c1} 0%,${c2} 100%)`;
+			return {
+				title: view.name,
+				songs: all
+					.filter((s) => s.era === view.name)
+					.sort((a, b) => (dateValue(a.rec) || 9e15) - (dateValue(b.rec) || 9e15) || a.name.localeCompare(b.name)),
+				cover: (
+					<div className="m-tile-art hero m-era-art" style={{ background: gradient }}>
+						<span className="m-era-art-kicker">Ära</span>
+						<span className="m-era-art-name">{view.name}</span>
+					</div>
+				),
+				colorFrom: gradient,
+				offlineKey: null,
 				playlistId: undefined,
 			};
 		}
@@ -390,10 +413,36 @@ export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
 		return () => scroller.removeEventListener("scroll", on);
 	}, [W]);
 
-	const shown = useMemo(() => {
-		if (!filter.trim()) return songs;
-		return songs.filter((s) => matchScore(`${s.name} ${s.artists} ${s.album}`, filter) > 0);
-	}, [songs, filter]);
+	const eraOn = useAtomValue(eraInfoAtom);
+	const grouping = useAtomValue(groupVersionsAtom);
+	const [eraFilter, setEraFilter] = useState<string | null>(null);
+	const eras = useMemo(() => {
+		if (!eraOn || view.kind === "era") return [];
+		const count = new Map<string, number>();
+		for (const s of songs) if (s.era) count.set(s.era, (count.get(s.era) ?? 0) + 1);
+		return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([e]) => e);
+	}, [songs, eraOn, view.kind]);
+	const filteredSongs = useMemo(() => {
+		let list = songs;
+		if (eraFilter) list = list.filter((s) => s.era === eraFilter);
+		if (filter.trim()) list = list.filter((s) => matchScore(`${s.name} ${s.artists} ${s.album} ${s.era ?? ""}`, filter) > 0);
+		return list;
+	}, [songs, filter, eraFilter]);
+	// Versionen (OG, V2, Snippet …) als ein Eintrag – aufklappbar
+	const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+	const rows = useMemo<VersionRow<MSong>[]>(() => {
+		if (!grouping) return filteredSongs.map((s) => ({ kind: "song", item: s, group: { key: s.id, main: s, versions: [s] } }));
+		const groups = groupVersions(filteredSongs, (s) => ({ title: s.name, artists: s.artists, plays: s.playCount }));
+		return flattenGroups(groups, expanded);
+	}, [filteredSongs, grouping, expanded]);
+	const shown = useMemo(() => rows.map((r) => r.item), [rows]);
+	const toggleGroup = (key: string) =>
+		setExpanded((prev) => {
+			const next = new Set(prev);
+			if (next.has(key)) next.delete(key);
+			else next.add(key);
+			return next;
+		});
 
 	// Liste beginnt unterhalb des Kopfbereichs → Abstand zum Scroll-Container messen
 	const listRef = useRef<HTMLDivElement>(null);
@@ -405,7 +454,7 @@ export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
 		setMargin(el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop);
 	});
 	const scrollEl = () => document.querySelector(".m-scroll") as HTMLElement | null;
-	const virtualizer = useVirtualizer({ count: shown.length, getScrollElement: scrollEl, estimateSize: () => 66, overscan: 8, scrollMargin: margin });
+	const virtualizer = useVirtualizer({ count: rows.length, getScrollElement: scrollEl, estimateSize: () => 66, overscan: 8, scrollMargin: margin });
 
 	const isOffline = offlineKey !== null && offline.includes(offlineKey);
 	const missing = isOffline ? songs.filter((s) => !downloaded.has(s.id)).length : 0;
@@ -468,15 +517,43 @@ export const SongListView: FC<{ view: View }> = ({ view: anyView }) => {
 					<input placeholder="In der Liste suchen" value={filter} onChange={(e) => setFilter(e.target.value)} />
 				</div>
 			)}
+			{eras.length > 0 && (
+				<div className="m-era-chips">
+					<button type="button" className={classNames(!eraFilter && "on")} onClick={() => setEraFilter(null)}>
+						Alle
+					</button>
+					{eras.map((e) => (
+						<button
+							type="button"
+							key={e}
+							className={classNames(eraFilter === e && "on")}
+							style={{ "--era-hue": eraHue(e) } as CSSProperties}
+							onClick={() => {
+								haptic("select");
+								setEraFilter(eraFilter === e ? null : e);
+							}}
+						>
+							{e}
+						</button>
+					))}
+				</div>
+			)}
 			<div ref={listRef} style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
 				{virtualizer.getVirtualItems().map((item) => {
-					const song = shown[item.index];
+					const row = rows[item.index];
+					const song = row.item;
 					return (
 						<div
-							key={song.id}
+							key={`${row.kind}-${song.id}`}
 							style={{ position: "absolute", top: 0, left: 0, right: 0, height: item.size, transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}
 						>
-							<SongRow song={song} playlistId={playlistId} onPlay={() => player.playList(shown, item.index)} />
+							<SongRow
+								song={song}
+								playlistId={playlistId}
+								child={row.kind === "version"}
+								version={<MVersionBadge row={row} expanded={expanded.has(row.group.key)} onToggle={() => toggleGroup(row.group.key)} />}
+								onPlay={() => player.playList(shown, item.index)}
+							/>
 						</div>
 					);
 				})}
@@ -817,6 +894,11 @@ export const SettingsView: FC = () => {
 				{isRealApp && (
 					<SwitchRow atom={liveActivityLevelsAtom} icon="wave" color="pink" label="Pegel in der Live-Aktivität" sub="Balken bewegen sich zur Musik" />
 				)}
+			</Group>
+
+			<Group title="Versionen & Ären">
+				<SwitchRow atom={groupVersionsAtom} icon="queue" color="teal" label="Versionen zusammenfassen" sub="OG, V2, Snippet … als ein Eintrag zum Aufklappen" />
+				<SwitchRow atom={eraInfoAtom} icon="sparkles" color="indigo" label="Ära & Leak-Infos" sub="Ära-Kennzeichen, Filter und Ära-Seiten" />
 			</Group>
 
 			<Group title="Darstellung">

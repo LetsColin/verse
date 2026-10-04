@@ -71,6 +71,7 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setAirPlayButton", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getRoute", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "debugLive", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "shareImage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getPaths", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "list", returnType: CAPPluginReturnPromise),
@@ -862,6 +863,39 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
             picker.isHidden = false
             host.bringSubviewToFront(picker)
             call.resolve()
+        }
+    }
+
+    // MARK: - Teilen
+
+    /// Bild (z. B. Rückblick) über das iOS-Teilen-Menü teilen
+    @objc func shareImage(_ call: CAPPluginCall) {
+        guard let b64 = call.getString("data"), let data = Data(base64Encoded: b64) else {
+            call.reject("Kein Bild")
+            return
+        }
+        let name = (call.getString("name") ?? "Verse.png").replacingOccurrences(of: "/", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do { try data.write(to: url, options: .atomic) } catch {
+            call.reject("Bild konnte nicht gespeichert werden")
+            return
+        }
+        DispatchQueue.main.async {
+            guard let vc = self.bridge?.viewController else {
+                call.reject("Keine Ansicht")
+                return
+            }
+            let items: [Any] = [UIImage(data: data) ?? url]
+            let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+            if let pop = sheet.popoverPresentationController {
+                pop.sourceView = vc.view
+                pop.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.maxY - 80, width: 1, height: 1)
+            }
+            sheet.completionWithItemsHandler = { _, _, _, _ in
+                try? FileManager.default.removeItem(at: url)
+                call.resolve()
+            }
+            vc.present(sheet, animated: true)
         }
     }
 

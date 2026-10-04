@@ -20,6 +20,8 @@ import { useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { PageContainer } from "../components/LibraryParts.tsx";
 import { TTMLImportDialog } from "../components/TTMLImportDialog.tsx";
+import { EraFields } from "../components/SongInfoTools.tsx";
+import { normalizeDate, toInput } from "../utils/eras-core.ts";
 import { db, type Song } from "../db.ts";
 import { ExtensionInjectPoint } from "../extensions/ExtensionInjectPoint.tsx";
 import { processAudioQuality } from "../contexts/LocalMusicContext.tsx";
@@ -103,6 +105,7 @@ const MetadataTab: FC<{ song: Song }> = ({ song }) => {
 	const [name, setName] = useState(song.songName);
 	const [artists, setArtists] = useState(song.songArtists);
 	const [album, setAlbum] = useState(song.songAlbum);
+	const [info, setInfo] = useState({ era: song.era ?? "", recorded: toInput(song.recordedAt), leaked: toInput(song.leakedAt) });
 	const coverUrl = useBlobUrl(song.cover);
 	const [searchingCover, setSearchingCover] = useState(false);
 
@@ -111,9 +114,23 @@ const MetadataTab: FC<{ song: Song }> = ({ song }) => {
 		setArtists(song.songArtists);
 		setAlbum(song.songAlbum);
 	}, [song.songName, song.songArtists, song.songAlbum]);
+	useEffect(() => {
+		setInfo({ era: song.era ?? "", recorded: toInput(song.recordedAt), leaked: toInput(song.leakedAt) });
+	}, [song.era, song.recordedAt, song.leakedAt]);
 
 	const save = async () => {
-		await db.songs.update(song.id, { songName: name, songArtists: artists, songAlbum: album });
+		if ((info.recorded.trim() && !normalizeDate(info.recorded)) || (info.leaked.trim() && !normalizeDate(info.leaked))) {
+			toast.error("Datum nicht erkannt – z. B. 2018, 05.2018 oder 21.05.2018");
+			return;
+		}
+		await db.songs.update(song.id, {
+			songName: name,
+			songArtists: artists,
+			songAlbum: album,
+			era: info.era.trim() || undefined,
+			recordedAt: normalizeDate(info.recorded) || undefined,
+			leakedAt: normalizeDate(info.leaked) || undefined,
+		});
 		queueManager.refreshSongs();
 		toast.success(t("page.song.saved", "Gespeichert"));
 	};
@@ -205,6 +222,7 @@ const MetadataTab: FC<{ song: Song }> = ({ song }) => {
 						<Text size="2" weight="bold">{t("page.song.metadata.songAlbum", "Album")}</Text>
 						<TextField.Root mt="1" value={album} onChange={(e) => setAlbum(e.target.value)} />
 					</label>
+					<EraFields era={info.era} recorded={info.recorded} leaked={info.leaked} onChange={(p) => setInfo((o) => ({ ...o, ...p }))} />
 					<Flex gap="2" wrap="wrap">
 						<Button onClick={save}>{t("common.dialog.save", "Speichern")}</Button>
 						<Button

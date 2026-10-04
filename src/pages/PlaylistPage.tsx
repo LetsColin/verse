@@ -29,6 +29,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useListKeyboard } from "../utils/useListKeyboard.ts";
 import { toast } from "react-toastify";
 import { PlaylistCover, SongRow } from "../components/LibraryParts.tsx";
+import { EraSelect, SongInfoDialog, useEraFilter, useVersionRows, VersionBadge } from "../components/SongInfoTools.tsx";
 import { db, type Playlist, type Song } from "../db.ts";
 import { ExtensionInjectPoint } from "../extensions/ExtensionInjectPoint.tsx";
 import { queueCurrentSongAtom } from "../states/appAtoms.ts";
@@ -246,32 +247,36 @@ export const PlaylistPage: FC = () => {
 	const [refreshing, setRefreshing] = useState(false);
 	const scrollRef = useRef<HTMLDivElement>(null);
 
+	const { eras, era, setEra, filtered: byEra } = useEraFilter(songs);
 	const filtered = useMemo(() => {
 		const kw = filter.trim().toLowerCase();
-		if (!songs) return [];
-		if (!kw) return songs;
-		return songs.filter((s) => `${s.songName} ${s.songArtists} ${s.songAlbum}`.toLowerCase().includes(kw));
-	}, [songs, filter]);
+		if (!byEra) return [];
+		if (!kw) return byEra;
+		return byEra.filter((s) => `${s.songName} ${s.songArtists} ${s.songAlbum} ${s.era ?? ""}`.toLowerCase().includes(kw));
+	}, [byEra, filter]);
+	// Versionen zusammengefasst; abgespielt wird, was sichtbar ist
+	const { rows, toggle, expanded } = useVersionRows(filtered);
+	const visible = useMemo(() => rows.map((r) => r.item), [rows]);
 	const totalDuration = useMemo(() => (songs ?? []).reduce((a, s) => a + (s.duration || 0), 0), [songs]);
 
 	const virtualizer = useVirtualizer({
-		count: filtered.length,
+		count: rows.length,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: () => 56,
 		overscan: 10,
 	});
 	const filterRef = useRef<HTMLInputElement>(null);
 	const { selected, setSelected } = useListKeyboard({
-		count: filtered.length,
+		count: rows.length,
 		virtualizer,
 		filterRef,
 		onClearFilter: () => setFilter(""),
 		onActivate: (i, e) => {
-			const song = filtered[i];
-			if (!song || !songs || !playlist) return;
+			const song = rows[i]?.item;
+			if (!song || !playlist) return;
 			if (e.shiftKey) queueManager.playNext(song);
 			else if (e.ctrlKey) queueManager.addToQueue(song);
-			else queueManager.setQueue(songs, playlist.id, songs.indexOf(song));
+			else queueManager.setQueue(visible, playlist.id, i);
 		},
 	});
 
@@ -357,11 +362,11 @@ export const PlaylistPage: FC = () => {
 							{t("page.playlist.totalMusicLabel", "{{count}} Song(s)", { count: playlist.songIds.length })} · {formatDuration(totalDuration)}
 						</Text>
 						<Flex gap="2" wrap="wrap">
-							<Button onClick={() => songs && queueManager.setQueue(songs, playlist.id)} disabled={!songs?.length}>
+							<Button onClick={() => queueManager.setQueue(visible, playlist.id)} disabled={!visible.length}>
 								<PlayIcon />
 								{t("page.playlist.playAll", "Alle abspielen")}
 							</Button>
-							<Button variant="soft" onClick={() => songs && queueManager.setQueueShuffled(songs, playlist.id)} disabled={!songs?.length}>
+							<Button variant="soft" onClick={() => queueManager.setQueueShuffled(visible, playlist.id)} disabled={!visible.length}>
 								<ShuffleIcon />
 								{t("page.playlist.shufflePlayAll", "Zufallswiedergabe")}
 							</Button>
@@ -400,6 +405,8 @@ export const PlaylistPage: FC = () => {
 										: t("page.playlist.refresh.label", "Aktualisieren")}
 								</Button>
 							)}
+							<EraSelect eras={eras} value={era} onChange={setEra} />
+							<SongInfoDialog songs={filtered} />
 							<PlaylistSettingsDialog playlist={playlist} />
 							<ExtensionInjectPoint injectPointName="page.playlist.actions" />
 						</Flex>
@@ -407,10 +414,11 @@ export const PlaylistPage: FC = () => {
 				</Flex>
 				<div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
 					{virtualizer.getVirtualItems().map((item) => {
-						const song = filtered[item.index];
+						const row = rows[item.index];
+						const song = row.item;
 						return (
 							<div
-								key={song.id}
+								key={`${row.kind}-${song.id}`}
 								style={{ position: "absolute", top: 0, left: 0, right: 0, height: item.size, transform: `translateY(${item.start}px)` }}
 							>
 								<SongRow
@@ -419,10 +427,9 @@ export const PlaylistPage: FC = () => {
 									playlistId={playlist.id}
 									active={current?.id === song.id}
 									selected={selected === item.index}
-									onPlay={() => {
-										if (!songs) return;
-										queueManager.setQueue(songs, playlist.id, songs.indexOf(song));
-									}}
+									child={row.kind === "version"}
+									version={<VersionBadge row={row} expanded={expanded.has(row.group.key)} onToggle={() => toggle(row.group.key)} />}
+									onPlay={() => queueManager.setQueue(visible, playlist.id, item.index)}
 								/>
 							</div>
 						);

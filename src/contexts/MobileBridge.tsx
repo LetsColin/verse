@@ -12,6 +12,8 @@ import { computeMilestones } from "../utils/milestones.ts";
 import { loadPool, type QuizSetup } from "../utils/quiz.ts";
 import { pickSongOfDay, reasonOf, todayKey } from "../utils/song-of-day.ts";
 import { computeStats } from "../utils/stats.ts";
+import { normalizeDate } from "../utils/eras-core.ts";
+import { computeWrapped, wrappedRange } from "../utils/wrapped.ts";
 
 const opts = { getOnInit: true } as const;
 /** Handy-Zugang (Server für die iPhone-App) */
@@ -71,6 +73,9 @@ const handlers: Record<string, Handler> = {
 				addTime: s.addTime ?? 0,
 				lyric: !!s.lyric && s.lyricFormat !== "none",
 				lossless: !!s.quality?.lossless,
+				...(s.era ? { era: s.era } : {}),
+				...(s.recordedAt ? { rec: s.recordedAt } : {}),
+				...(s.leakedAt ? { leak: s.leakedAt } : {}),
 			})),
 			playlists: playlists.map((p) => ({
 				id: p.id,
@@ -150,6 +155,22 @@ const handlers: Record<string, Handler> = {
 			range === "week" ? now - 7 * DAY : range === "month" ? now - 30 * DAY : range === "year" ? new Date(new Date().getFullYear(), 0, 1).getTime() : 0;
 		const bucket = range === "week" || range === "month" ? "day" : "month";
 		return computeStats({ id: String(range), label: "", from, to: now, bucket }, "de");
+	},
+	/** Rückblick als Story („month“, „lastMonth“, „year“, „all“ oder eine Jahreszahl) */
+	async wrapped({ range }) {
+		const r = wrappedRange(String(range || "year"));
+		return computeWrapped(r, r.label);
+	},
+	/** Ära & Leak-Infos vom Handy speichern */
+	async songInfo({ songIds, era, recordedAt, leakedAt }) {
+		const ids = (Array.isArray(songIds) ? songIds : []).map(String);
+		const patch: Partial<Song> = {};
+		if (era !== undefined) patch.era = String(era).trim() || undefined;
+		if (recordedAt !== undefined) patch.recordedAt = normalizeDate(String(recordedAt)) || undefined;
+		if (leakedAt !== undefined) patch.leakedAt = normalizeDate(String(leakedAt)) || undefined;
+		for (const id of ids) await db.songs.update(id, patch);
+		if (ids.length) queueManager.refreshSongs();
+		return { ok: true, updated: ids.length };
 	},
 	async milestones() {
 		return computeMilestones();

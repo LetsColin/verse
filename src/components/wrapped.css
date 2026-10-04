@@ -1,0 +1,385 @@
+/* Rückblick als Story – gemeinsam für PC und iPhone */
+.vw-root {
+	position: fixed;
+	inset: 0;
+	z-index: 2000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.72);
+	-webkit-backdrop-filter: blur(18px);
+	backdrop-filter: blur(18px);
+	animation: vw-fade 0.35s ease both;
+	font-family: -apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+	color: #fff;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.vw-stage {
+	position: relative;
+	overflow: hidden;
+	height: min(92vh, 900px);
+	aspect-ratio: 9 / 16;
+	border-radius: 28px;
+	box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+	transition: background 0.6s ease;
+	touch-action: none;
+	animation: vw-stage-in 0.55s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+/* Handy: ganzer Bildschirm */
+@media (max-width: 600px) {
+	.vw-stage {
+		height: 100%;
+		width: 100%;
+		aspect-ratio: auto;
+		border-radius: 0;
+	}
+}
+@keyframes vw-fade {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes vw-stage-in {
+	from {
+		opacity: 0;
+		transform: scale(0.94) translateY(20px);
+	}
+}
+
+/* weiche, wandernde Farbflächen */
+.vw-blobs i {
+	position: absolute;
+	width: 70%;
+	aspect-ratio: 1;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.18);
+	filter: blur(60px);
+	animation: vw-blob 14s ease-in-out infinite alternate;
+	pointer-events: none;
+}
+.vw-blobs i:nth-child(1) {
+	top: -15%;
+	left: -20%;
+}
+.vw-blobs i:nth-child(2) {
+	bottom: -20%;
+	right: -25%;
+	background: rgba(0, 0, 0, 0.25);
+	animation-duration: 18s;
+}
+.vw-blobs i:nth-child(3) {
+	top: 35%;
+	left: 40%;
+	width: 45%;
+	background: rgba(255, 255, 255, 0.1);
+	animation-duration: 11s;
+}
+@keyframes vw-blob {
+	to {
+		transform: translate(18%, 14%) scale(1.25);
+	}
+}
+
+.vw-progress {
+	position: absolute;
+	top: calc(env(safe-area-inset-top, 0px) + 12px);
+	left: 12px;
+	right: 12px;
+	display: flex;
+	gap: 4px;
+	z-index: 3;
+}
+.vw-progress div {
+	flex: 1;
+	height: 3px;
+	border-radius: 2px;
+	background: rgba(255, 255, 255, 0.3);
+	overflow: hidden;
+}
+.vw-progress i {
+	display: block;
+	height: 100%;
+	background: #fff;
+	transform-origin: left;
+}
+.vw-close {
+	position: absolute;
+	top: calc(env(safe-area-inset-top, 0px) + 24px);
+	right: 14px;
+	z-index: 4;
+	width: 34px;
+	height: 34px;
+	border-radius: 50%;
+	border: none;
+	background: rgba(0, 0, 0, 0.25);
+	color: #fff;
+	font-size: 15px;
+	cursor: pointer;
+}
+
+.vw-slide {
+	position: absolute;
+	inset: 0;
+	padding: calc(env(safe-area-inset-top, 0px) + 70px) 28px calc(env(safe-area-inset-bottom, 0px) + 40px);
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	z-index: 2;
+}
+.vw-center {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+	gap: 12px;
+}
+.vw-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+.vw-kicker {
+	font-size: 20px;
+	font-weight: 700;
+	opacity: 0.85;
+}
+.vw-giant {
+	font-size: clamp(64px, 18vw, 96px);
+	font-weight: 900;
+	letter-spacing: -0.04em;
+	line-height: 1;
+	text-shadow: 0 6px 30px rgba(0, 0, 0, 0.25);
+}
+.vw-big {
+	font-size: clamp(38px, 11vw, 56px);
+	font-weight: 900;
+	letter-spacing: -0.03em;
+	line-height: 1.05;
+}
+.vw-title {
+	font-size: 28px;
+	font-weight: 850;
+	letter-spacing: -0.02em;
+	line-height: 1.15;
+}
+.vw-sub {
+	font-size: 16px;
+	font-weight: 600;
+	opacity: 0.85;
+	line-height: 1.4;
+	max-width: 30em;
+}
+.vw-pill {
+	margin-top: 6px;
+	padding: 8px 16px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.2);
+	font-weight: 750;
+}
+.vw-emoji {
+	font-size: 92px;
+	line-height: 1;
+}
+.vw-art {
+	flex-shrink: 0;
+	background: rgba(255, 255, 255, 0.15) center / cover no-repeat;
+	box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+}
+.vw-glow {
+	box-shadow:
+		0 20px 60px rgba(0, 0, 0, 0.4),
+		0 0 80px rgba(255, 255, 255, 0.25);
+}
+.vw-row {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+.vw-rank {
+	width: 26px;
+	font-size: 26px;
+	font-weight: 900;
+	opacity: 0.7;
+	text-align: center;
+}
+.vw-row-meta {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+.vw-row-meta b {
+	font-size: 18px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.vw-row-meta span {
+	font-size: 14px;
+	opacity: 0.75;
+	font-weight: 600;
+}
+.vw-bars {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-top: 10px;
+}
+.vw-bar span {
+	font-size: 15px;
+	font-weight: 700;
+}
+.vw-bar div {
+	height: 12px;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.2);
+	margin-top: 5px;
+	overflow: hidden;
+}
+.vw-bar i {
+	display: block;
+	height: 100%;
+	border-radius: 6px;
+	background: #fff;
+	transform-origin: left;
+	animation: vw-grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes vw-grow {
+	from {
+		transform: scaleX(0);
+	}
+}
+.vw-fact {
+	display: flex;
+	flex-direction: column;
+	padding: 16px 18px;
+	border-radius: 20px;
+	background: rgba(0, 0, 0, 0.18);
+}
+.vw-fact b {
+	font-size: 30px;
+	font-weight: 900;
+	letter-spacing: -0.02em;
+}
+.vw-fact span {
+	font-size: 15px;
+	font-weight: 600;
+	opacity: 0.85;
+}
+
+/* Zusammenfassung */
+.vw-summary {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 18px;
+}
+.vw-card {
+	padding: 20px;
+	border-radius: 26px;
+	background: rgba(0, 0, 0, 0.28);
+	-webkit-backdrop-filter: blur(20px);
+	backdrop-filter: blur(20px);
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+.vw-card-head {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+.vw-card-head span,
+.vw-card-cols span,
+.vw-card-stats span {
+	display: block;
+	font-size: 12px;
+	font-weight: 800;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	opacity: 0.7;
+}
+.vw-card-head b {
+	font-size: 28px;
+	font-weight: 900;
+}
+.vw-card-cols ol {
+	margin: 6px 0 0;
+	padding-left: 22px;
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.55;
+}
+.vw-card-cols li {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.vw-card-stats {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px;
+}
+.vw-card-stats b {
+	font-size: 24px;
+	font-weight: 900;
+	display: block;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.vw-share {
+	height: 52px;
+	border: none;
+	border-radius: 999px;
+	background: #fff;
+	color: #111;
+	font-size: 17px;
+	font-weight: 800;
+	cursor: pointer;
+	transition: transform 0.2s;
+}
+.vw-share:active {
+	transform: scale(0.96);
+}
+
+/* Einblenden nacheinander */
+.vw-in {
+	animation: vw-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.vw-pop {
+	animation: vw-pop 0.8s cubic-bezier(0.32, 1.4, 0.4, 1) both;
+}
+.d1 {
+	animation-delay: 0.12s;
+}
+.d2 {
+	animation-delay: 0.24s;
+}
+.d3 {
+	animation-delay: 0.36s;
+}
+.d4 {
+	animation-delay: 0.48s;
+}
+.d5 {
+	animation-delay: 0.6s;
+}
+.d6 {
+	animation-delay: 0.72s;
+}
+.d7 {
+	animation-delay: 0.84s;
+}
+@keyframes vw-in {
+	from {
+		opacity: 0;
+		transform: translateY(24px);
+	}
+}
+@keyframes vw-pop {
+	from {
+		opacity: 0;
+		transform: scale(0.6);
+	}
+}

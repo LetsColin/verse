@@ -43,6 +43,12 @@ export interface Song {
 	lastPlayed?: number;
 	/** Als Lieblingssong markiert (Zeitpunkt) */
 	favoritedAt?: number;
+	/** Ära, z. B. „Goodbye & Good Riddance“ */
+	era?: string;
+	/** Aufnahme-Datum: „2018“, „2018-05“ oder „2018-05-21“ */
+	recordedAt?: string;
+	/** Leak-Datum (gleiches Format) */
+	leakedAt?: string;
 }
 
 /** Ein Hörvorgang (für Statistik und Jahresrückblick) */

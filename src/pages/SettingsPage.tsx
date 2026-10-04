@@ -91,6 +91,7 @@ import { coverColorsEnabledAtom } from "../utils/cover-colors.ts";
 import { lyricMaxFpsAtom } from "../utils/frame-limit.ts";
 import { softPauseEnabledAtom, softPauseMsAtom } from "../states/audioSettings.ts";
 import { songOfDayEnabledAtom } from "../utils/song-of-day.ts";
+import { eraInfoAtom, groupVersionsAtom } from "../utils/wrapped.ts";
 import { quizTileEnabledAtom } from "../utils/quiz.ts";
 import { milestonesEnabledAtom, milestoneToastsAtom } from "../utils/milestones.ts";
 import { MagnifyingGlassIcon } from "@radix-ui/react-icons";
@@ -807,6 +808,25 @@ const PersonalSettings: FC = () => {
 };
 
 // ---------------------------------------------------------------------------
+// Versionen & Ären
+// ---------------------------------------------------------------------------
+
+const VersionEraSettings: FC = () => (
+	<Group title="Versionen & Ären">
+		<SwitchRow
+			label="Versionen zusammenfassen"
+			description="OG, V2, Snippet, Session … eines Songs stehen in Playlists, Alben und bei Künstlern als ein Eintrag mit „3 Versionen ▾“ zum Aufklappen."
+			configAtom={groupVersionsAtom}
+		/>
+		<SwitchRow
+			label="Ära & Leak-Infos anzeigen"
+			description="Farbige Ära-Kennzeichnung in Songlisten, Ära-Filter und Ära-Seiten. Bearbeiten: Song → Metadaten oder für viele Songs über „Ära & Leak-Infos“ in einer Playlist."
+			configAtom={eraInfoAtom}
+		/>
+	</Group>
+);
+
+// ---------------------------------------------------------------------------
 // Backup & Wiederherstellen
 // ---------------------------------------------------------------------------
 
@@ -1292,6 +1312,7 @@ const CATEGORY_CONTENT: Record<CategoryId, FC> = {
 	personal: PersonalSettings,
 	library: () => (
 		<>
+			<VersionEraSettings />
 			<AutoCoverSettings />
 			<LyricsDbSettings />
 		</>

@@ -8,6 +8,11 @@ const flag = (key: string, init = true) => atomWithStorage(`verse-m.${key}`, ini
 /** Name für die Begrüßung (null = noch nicht gefragt, "" = übersprungen) */
 export const userNameAtom = atomWithStorage<string | null>("verse-m.name", null, undefined, opts);
 
+/** Versionen (OG, V2, Snippet …) in Listen zusammenfassen */
+export const groupVersionsAtom = flag("groupVersions");
+/** Ära & Leak-Infos anzeigen */
+export const eraInfoAtom = flag("eraInfo");
+
 /** Song in Listen wischen: rechts = als Nächstes, links = Warteschlange */
 export const swipeGesturesAtom = flag("swipe");
 /** Leichtes Vibrieren bei Aktionen */
@@ -44,6 +49,8 @@ export const crossfadeAtom = atomWithStorage("verse-m.crossfade", 0, undefined, 
 
 export const FEATURE_ATOMS = [
 	["name", userNameAtom],
+	["groupVersions", groupVersionsAtom],
+	["eraInfo", eraInfoAtom],
 	["swipe", swipeGesturesAtom],
 	["haptics", hapticsAtom],
 	["songOfDay", songOfDayEnabledAtom],

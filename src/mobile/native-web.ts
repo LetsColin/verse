@@ -217,6 +217,7 @@ export class VerseNativeWeb extends WebPlugin {
 	}
 	async showAirPlayPicker() {}
 	async setAirPlayButton() {}
+	async shareImage() {}
 	async debugLive() {
 		return {};
 	}

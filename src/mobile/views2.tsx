@@ -16,12 +16,16 @@ import {
 	type QuizTrack,
 	roundScore,
 } from "../utils/quiz-core.ts";
-import { streamExt, streamUrl } from "./api.ts";
-import { crossfadeAtom, eqAtom } from "./features.ts";
+import { createPortal } from "react-dom";
+import { toast } from "react-toastify";
+import { WrappedStories } from "../components/Wrapped.tsx";
+import type { WrappedData } from "../utils/wrapped-core.ts";
+import { coverUrl, streamExt, streamUrl } from "./api.ts";
+import { crossfadeAtom, eqAtom, userNameAtom } from "./features.ts";
 import { haptic } from "./haptics.ts";
 import { Icon } from "./icons.tsx";
 import { kvGet, kvSet } from "./mdb.ts";
-import { isRealApp, nativeMode } from "./native.ts";
+import { isRealApp, nativeMode, shareImage } from "./native.ts";
 import { Cover } from "./parts.tsx";
 import { cachedCall, callPc, milestoneLabel, MILESTONE_TITLE, milestoneValue, type PcMilestone, type PcStats, tierInfo } from "./pcdata.ts";
 import { player } from "./player.ts";
@@ -41,6 +45,50 @@ const RANGES = [
 	["year", "Jahr"],
 	["all", "Gesamt"],
 ] as const;
+
+/** Rückblick als Story (wie Spotify Wrapped) – Daten vom PC */
+const StoryButton: FC<{ range: Exclude<Range, "week"> }> = ({ range }) => {
+	const [data, setData] = useState<WrappedData | null>(null);
+	const [loading, setLoading] = useState(false);
+	const map = useAtomValue(songMapAtom);
+	const name = useAtomValue(userNameAtom);
+	const coverFor = useCallback((id: string) => coverUrl(map.get(id), 600), [map]);
+	const label = range === "month" ? "Monat" : range === "year" ? "Jahr" : "Gesamt-Rückblick";
+	const open = async () => {
+		haptic("medium");
+		setLoading(true);
+		try {
+			const d = await callPc<WrappedData>("wrapped", { range });
+			if (d && d.totalMinutes >= 1) setData(d);
+			else toast("Für diesen Zeitraum gibt es noch keine Hördaten");
+		} catch {
+			toast.error("Der PC ist gerade nicht erreichbar");
+		}
+		setLoading(false);
+	};
+	return (
+		<>
+			<button type="button" className="m-story-card" onClick={open} disabled={loading}>
+				<div>
+					<b>{range === "all" ? "Dein Gesamt-Rückblick" : `Dein ${label}`} als Story</b>
+					<span>Top-Songs, Ära, Hörzeit – zum Durchtippen und Teilen</span>
+				</div>
+				<i>{loading ? <span className="m-spinner" /> : <Icon name="play" size={20} />}</i>
+			</button>
+			{data &&
+				createPortal(
+					<WrappedStories
+						data={data}
+						coverFor={coverFor}
+						userName={name?.trim() || undefined}
+						onClose={() => setData(null)}
+						onShare={(png) => shareImage(png, `Verse-Rückblick-${data.periodLabel}.png`)}
+					/>,
+					document.body,
+				)}
+		</>
+	);
+};
 
 const fmtMinutes = (m: number) => (m >= 120 ? `${nf.format(Math.round(m / 60))} Std.` : `${Math.round(m)} Min.`);
 
@@ -71,6 +119,7 @@ export const RecapView: FC = () => {
 		<>
 			<PageHeader title="Rückblick" back />
 			<Segment value={range} options={RANGES} onChange={setRange} />
+			{range !== "week" && conn === "online" && <StoryButton range={range} />}
 			{stats === undefined && <div className="m-skeleton big" />}
 			{stats === null && <div className="m-empty">Keine Daten – der PC ist gerade nicht erreichbar.</div>}
 			{stats && (

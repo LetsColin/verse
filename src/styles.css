@@ -1561,3 +1561,70 @@ textarea {
 		transform: translateX(60px) rotate(720deg);
 	}
 }
+
+/* ---------- Versionen & Ären in Songlisten ---------- */
+.song-row .song-name {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.version-badge {
+	flex-shrink: 0;
+	border: none;
+	border-radius: 999px;
+	padding: 1px 8px;
+	font-size: 11px;
+	font-weight: 600;
+	background: var(--accent-a3);
+	color: var(--accent-11);
+	cursor: pointer;
+	transition: background 0.15s;
+}
+.version-badge:hover {
+	background: var(--accent-a5);
+}
+.version-badge span {
+	display: inline-block;
+	transition: transform 0.2s;
+}
+.version-badge.open span {
+	transform: rotate(180deg);
+}
+.version-label {
+	flex-shrink: 0;
+	font-size: 11px;
+	font-weight: 600;
+	padding: 1px 7px;
+	border-radius: 999px;
+	background: var(--gray-a4);
+	color: var(--gray-11);
+}
+.song-row.version-child {
+	margin-left: 36px;
+	opacity: 0.92;
+	animation: version-in 0.25s ease both;
+}
+@keyframes version-in {
+	from {
+		opacity: 0;
+		transform: translateY(-6px);
+	}
+}
+.era-chip {
+	flex-shrink: 0;
+	font-size: 10.5px;
+	font-weight: 700;
+	padding: 1px 7px;
+	border-radius: 999px;
+	color: hsl(var(--era-hue) 70% 72%);
+	background: hsl(var(--era-hue) 70% 50% / 0.16);
+	cursor: pointer;
+	white-space: nowrap;
+}
+.radix-themes.light .era-chip,
+.light .era-chip {
+	color: hsl(var(--era-hue) 70% 32%);
+}
+.era-chip:hover {
+	background: hsl(var(--era-hue) 70% 50% / 0.28);
+}

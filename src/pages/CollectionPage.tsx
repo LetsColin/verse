@@ -7,6 +7,8 @@ import { type FC, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { PlaylistCover, SongRow } from "../components/LibraryParts.tsx";
+import { EraSelect, SongInfoDialog, useEraFilter, useVersionRows, VersionBadge } from "../components/SongInfoTools.tsx";
+import { dateValue, formatDate } from "../utils/eras-core.ts";
 import { db, type Playlist } from "../db.ts";
 import { queueCurrentSongAtom } from "../states/appAtoms.ts";
 import { queueManager } from "../store.ts";
@@ -15,7 +17,7 @@ import { normalize, songsOfAlbum, songsOfArtist, splitArtists } from "../utils/s
 import { useListKeyboard } from "../utils/useListKeyboard.ts";
 
 /** Künstler- bzw. Albumseite: alle passenden Songs aus der Bibliothek */
-export const CollectionPage: FC<{ kind: "artist" | "album" }> = ({ kind }) => {
+export const CollectionPage: FC<{ kind: "artist" | "album" | "era" }> = ({ kind }) => {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const { name = "" } = useParams();
@@ -29,6 +31,11 @@ export const CollectionPage: FC<{ kind: "artist" | "album" }> = ({ kind }) => {
 
 	const songs = useMemo(() => {
 		if (!all) return undefined;
+		// Ära: nach Aufnahme-Datum (ohne Datum ans Ende)
+		if (kind === "era")
+			return all
+				.filter((s) => s.era === name)
+				.sort((a, b) => (dateValue(a.recordedAt) || 9e15) - (dateValue(b.recordedAt) || 9e15) || a.songName.localeCompare(b.songName));
 		const list = kind === "artist" ? songsOfArtist(all, name) : songsOfAlbum(all, name, albumArtist);
 		// Künstler: meistgespielte zuerst, Album: alphabetisch
 		return kind === "artist"
@@ -36,11 +43,15 @@ export const CollectionPage: FC<{ kind: "artist" | "album" }> = ({ kind }) => {
 			: list.sort((a, b) => a.songName.localeCompare(b.songName));
 	}, [all, kind, name, albumArtist]);
 
+	const { eras, era, setEra, filtered: byEra } = useEraFilter(kind === "era" ? undefined : songs);
 	const filtered = useMemo(() => {
 		const kw = normalize(filter);
-		if (!songs) return [];
-		return kw ? songs.filter((s) => normalize(`${s.songName} ${s.songArtists} ${s.songAlbum}`).includes(kw)) : songs;
-	}, [songs, filter]);
+		const base = kind === "era" ? songs : byEra;
+		if (!base) return [];
+		return kw ? base.filter((s) => normalize(`${s.songName} ${s.songArtists} ${s.songAlbum}`).includes(kw)) : base;
+	}, [songs, byEra, filter, kind]);
+	const { rows, toggle, expanded } = useVersionRows(filtered);
+	const visible = useMemo(() => rows.map((r) => r.item), [rows]);
 
 	const albums = useMemo(() => {
 		if (kind !== "artist" || !songs) return [];
@@ -48,22 +59,22 @@ export const CollectionPage: FC<{ kind: "artist" | "album" }> = ({ kind }) => {
 	}, [kind, songs]);
 
 	const virtualizer = useVirtualizer({
-		count: filtered.length,
+		count: rows.length,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: () => 56,
 		overscan: 10,
 	});
 	const { selected, setSelected } = useListKeyboard({
-		count: filtered.length,
+		count: rows.length,
 		virtualizer,
 		filterRef,
 		onClearFilter: () => setFilter(""),
 		onActivate: (i, e) => {
-			const song = filtered[i];
+			const song = rows[i]?.item;
 			if (!song) return;
 			if (e.shiftKey) queueManager.playNext(song);
 			else if (e.ctrlKey) queueManager.addToQueue(song);
-			else queueManager.setQueue(filtered, undefined, i);
+			else queueManager.setQueue(visible, undefined, i);
 		},
 	});
 
@@ -86,7 +97,7 @@ export const CollectionPage: FC<{ kind: "artist" | "album" }> = ({ kind }) => {
 					<Flex direction="column" gap="3" style={{ flex: 1, minWidth: 240 }}>
 						<div>
 							<Text as="div" size="2" color="gray">
-								{kind === "artist" ? t("collection.artist", "Künstler") : t("collection.album", "Album")}
+								{kind === "artist" ? t("collection.artist", "Künstler") : kind === "era" ? "Ära" : t("collection.album", "Album")}
 							</Text>
 							<Text size="8" weight="bold" style={{ lineHeight: 1.1 }}>
 								{name}
@@ -115,14 +126,16 @@ export const CollectionPage: FC<{ kind: "artist" | "album" }> = ({ kind }) => {
 							{formatDuration((songs ?? []).reduce((a, s) => a + (s.duration || 0), 0))}
 						</Text>
 						<Flex gap="2" wrap="wrap">
-							<Button disabled={!songs?.length} onClick={() => songs && queueManager.setQueue(songs)}>
+							<Button disabled={!visible.length} onClick={() => queueManager.setQueue(visible)}>
 								<PlayIcon />
 								{t("page.playlist.playAll", "Alle abspielen")}
 							</Button>
-							<Button variant="soft" disabled={!songs?.length} onClick={() => songs && queueManager.setQueueShuffled(songs)}>
+							<Button variant="soft" disabled={!visible.length} onClick={() => queueManager.setQueueShuffled(visible)}>
 								<ShuffleIcon />
 								{t("page.playlist.shufflePlayAll", "Zufallswiedergabe")}
 							</Button>
+							<EraSelect eras={eras} value={era} onChange={setEra} />
+							<SongInfoDialog songs={filtered} />
 						</Flex>
 						{albums.length > 0 && (
 							<Flex gap="2" wrap="wrap">
@@ -152,10 +165,11 @@ export const CollectionPage: FC<{ kind: "artist" | "album" }> = ({ kind }) => {
 				) : (
 					<div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
 						{virtualizer.getVirtualItems().map((item) => {
-							const song = filtered[item.index];
+							const row = rows[item.index];
+							const song = row.item;
 							return (
 								<div
-									key={song.id}
+									key={`${row.kind}-${song.id}`}
 									style={{ position: "absolute", top: 0, left: 0, right: 0, height: item.size, transform: `translateY(${item.start}px)` }}
 								>
 									<SongRow
@@ -163,7 +177,16 @@ export const CollectionPage: FC<{ kind: "artist" | "album" }> = ({ kind }) => {
 										index={item.index}
 										active={current?.id === song.id}
 										selected={selected === item.index}
-										onPlay={() => queueManager.setQueue(filtered, undefined, item.index)}
+										child={row.kind === "version"}
+										version={<VersionBadge row={row} expanded={expanded.has(row.group.key)} onToggle={() => toggle(row.group.key)} />}
+										onPlay={() => queueManager.setQueue(visible, undefined, item.index)}
+										extra={
+											kind === "era" && song.recordedAt ? (
+												<Text size="1" color="gray">
+													{formatDate(song.recordedAt)}
+												</Text>
+											) : undefined
+										}
 									/>
 								</div>
 							);
@@ -177,3 +200,4 @@ export const CollectionPage: FC<{ kind: "artist" | "album" }> = ({ kind }) => {
 
 export const ArtistPage: FC = () => <CollectionPage kind="artist" />;
 export const AlbumPage: FC = () => <CollectionPage kind="album" />;
+export const EraPage: FC = () => <CollectionPage kind="era" />;

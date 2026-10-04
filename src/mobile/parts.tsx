@@ -14,16 +14,19 @@ import {
 } from "@applemusic-like-lyrics/react-full";
 import classNames from "classnames";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
-import { type FC, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FC, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { coverUrl } from "./api.ts";
 import { downloadedAtom } from "./downloads.ts";
-import { immersiveCoverAtom, lyricsCoverBgAtom, swipeGesturesAtom } from "./features.ts";
+import { ERA_SUGGESTIONS, eraHue, eraShort, formatDate, infoLine, normalizeDate, toInput } from "../utils/eras-core.ts";
+import { type VersionRow, versionLabel } from "../utils/versions-core.ts";
+import { eraInfoAtom, immersiveCoverAtom, lyricsCoverBgAtom, swipeGesturesAtom } from "./features.ts";
 import { haptic } from "./haptics.ts";
 import { Icon } from "./icons.tsx";
 import { navigate } from "./nav.ts";
+import { toast } from "react-toastify";
 import { isRealApp, VerseNative } from "./native.ts";
 import { audioRouteAtom, currentSongAtom, player, queueAtom, queueIndexAtom, queueSheetOpenAtom, songMenuAtom } from "./player.ts";
-import { addToPlaylist, createPlaylist, libraryAtom, type MSong, removeFromPlaylist, songMapAtom, toggleFavorite } from "./store.ts";
+import { addToPlaylist, createPlaylist, libraryAtom, type MSong, removeFromPlaylist, saveSongInfo, songMapAtom, toggleFavorite } from "./store.ts";
 
 export { Icon } from "./icons.tsx";
 
@@ -73,7 +76,16 @@ export const MosaicCover: FC<{ songIds: string[]; size: number; radius?: number;
 
 const SWIPE_AT = 76;
 
-export const SongRow: FC<{ song: MSong; onPlay: () => void; playlistId?: number }> = ({ song, onPlay, playlistId }) => {
+export const SongRow: FC<{
+	song: MSong;
+	onPlay: () => void;
+	playlistId?: number;
+	/** Versionen-Knopf bzw. Versions-Name */
+	version?: ReactNode;
+	/** Zeile ist eine Version unter einem Song (eingerückt) */
+	child?: boolean;
+}> = ({ song, onPlay, playlistId, version, child }) => {
+	const eraOn = useAtomValue(eraInfoAtom);
 	const current = useAtomValue(currentSongAtom);
 	const playing = useAtomValue(musicPlayingAtom);
 	const downloaded = useAtomValue(downloadedAtom).has(song.id);
@@ -155,7 +167,7 @@ export const SongRow: FC<{ song: MSong; onPlay: () => void; playlistId?: number 
 			</div>
 			<div
 				ref={rowRef}
-				className={classNames("m-song", isCurrent && "active")}
+				className={classNames("m-song", isCurrent && "active", child && "version-child")}
 				onClick={() => {
 					if (g.current?.moved) return;
 					haptic("light");
@@ -181,9 +193,13 @@ export const SongRow: FC<{ song: MSong; onPlay: () => void; playlistId?: number 
 					)}
 				</div>
 				<div className="m-song-meta">
-					<div className="m-song-title">{song.name}</div>
+					<div className="m-song-title-row">
+						<div className="m-song-title">{song.name}</div>
+						{version}
+					</div>
 					<div className="m-song-sub">
 						{downloaded && <Icon name="downloaded" size={13} style={{ color: "var(--m-muted)", flexShrink: 0 }} />}
+						{eraOn && song.era && <EraTag era={song.era} />}
 						<span>{song.artists}</span>
 					</div>
 				</div>
@@ -200,6 +216,104 @@ export const SongRow: FC<{ song: MSong; onPlay: () => void; playlistId?: number 
 				</button>
 			</div>
 		</div>
+	);
+};
+
+/** Farbige Ära-Kennzeichnung (kurz) */
+export const EraTag: FC<{ era: string; long?: boolean }> = ({ era, long }) => (
+	<span className="m-era-tag" style={{ "--era-hue": eraHue(era) } as React.CSSProperties}>
+		{long ? era : eraShort(era)}
+	</span>
+);
+
+/** „3 ▾“ in der Zeile eines Songs mit mehreren Versionen bzw. Versions-Name in der aufgeklappten Zeile */
+export const MVersionBadge: FC<{ row: VersionRow<MSong>; expanded: boolean; onToggle: () => void }> = ({ row, expanded, onToggle }) => {
+	if (row.kind === "version") return <span className="m-version-label">{versionLabel(row.item.name)}</span>;
+	const n = row.group.versions.length;
+	if (n < 2) return null;
+	return (
+		<button
+			type="button"
+			className={classNames("m-version-badge", expanded && "open")}
+			onClick={(e) => {
+				e.stopPropagation();
+				haptic("light");
+				onToggle();
+			}}
+			onTouchStart={(e) => e.stopPropagation()}
+			aria-label={`${n} Versionen`}
+		>
+			{n}
+			<Icon name="chevronDown" size={12} stroke={2.6} />
+		</button>
+	);
+};
+
+const infoTargetAtom = atom<MSong | null>(null);
+
+/** Ära & Leak-Infos eines Songs bearbeiten (wird am PC gespeichert) */
+const SongInfoSheet: FC = () => {
+	const [song, setSong] = useAtom(infoTargetAtom);
+	const lib = useAtomValue(libraryAtom);
+	const [v, setV] = useState({ era: "", rec: "", leak: "" });
+	const [busy, setBusy] = useState(false);
+	useEffect(() => {
+		if (song) setV({ era: song.era ?? "", rec: toInput(song.rec), leak: toInput(song.leak) });
+	}, [song]);
+	const eras = useMemo(() => {
+		const set = new Set(ERA_SUGGESTIONS);
+		for (const s of lib?.songs ?? []) if (s.era) set.add(s.era);
+		return [...set];
+	}, [lib]);
+	const close = () => setSong(null);
+	const badRec = !!v.rec.trim() && !normalizeDate(v.rec);
+	const badLeak = !!v.leak.trim() && !normalizeDate(v.leak);
+	const save = async () => {
+		if (!song || badRec || badLeak) return;
+		setBusy(true);
+		try {
+			await saveSongInfo([song.id], { era: v.era.trim(), rec: normalizeDate(v.rec), leak: normalizeDate(v.leak) });
+			haptic("success");
+			close();
+		} catch {
+			toast.error("Nicht gespeichert – der PC ist gerade nicht erreichbar");
+		}
+		setBusy(false);
+	};
+	return (
+		<Sheet open={!!song} onClose={close}>
+			<div className="m-sheet-title">Ära & Leak-Infos</div>
+			{song && <div className="m-muted small m-info-song">{song.name}</div>}
+			<div className="m-info-form">
+				<label>
+					<span>Ära</span>
+					<input className="m-input" list="m-eras" placeholder="z. B. Goodbye & Good Riddance" value={v.era} onChange={(e) => setV({ ...v, era: e.target.value })} />
+					<datalist id="m-eras">
+						{eras.map((e) => (
+							<option key={e} value={e} />
+						))}
+					</datalist>
+				</label>
+				<div className="m-era-picks">
+					{eras.slice(0, 12).map((e) => (
+						<button type="button" key={e} className={classNames(v.era === e && "on")} onClick={() => setV({ ...v, era: v.era === e ? "" : e })}>
+							<EraTag era={e} long />
+						</button>
+					))}
+				</div>
+				<label>
+					<span>Aufgenommen {v.rec.trim() && !badRec && <em>{formatDate(normalizeDate(v.rec))}</em>}</span>
+					<input className={classNames("m-input", badRec && "bad")} inputMode="numeric" placeholder="z. B. 05.2018" value={v.rec} onChange={(e) => setV({ ...v, rec: e.target.value })} />
+				</label>
+				<label>
+					<span>Geleakt {v.leak.trim() && !badLeak && <em>{formatDate(normalizeDate(v.leak))}</em>}</span>
+					<input className={classNames("m-input", badLeak && "bad")} inputMode="numeric" placeholder="z. B. 12.2019" value={v.leak} onChange={(e) => setV({ ...v, leak: e.target.value })} />
+				</label>
+				<button type="button" className="m-btn primary wide" disabled={busy || badRec || badLeak} onClick={save}>
+					{busy ? "Speichert …" : "Speichern"}
+				</button>
+			</div>
+		</Sheet>
 	);
 };
 
@@ -283,6 +397,8 @@ export const SongMenu: FC = () => {
 	const [song, setSong] = useAtom(songMenuAtom);
 	const playlistId = useAtomValue(menuPlaylistAtom);
 	const setAddTarget = useSetAtom(addTargetAtom);
+	const setInfoTarget = useSetAtom(infoTargetAtom);
+	const eraOn = useAtomValue(eraInfoAtom);
 	const setLyric = useSetAtom(isLyricPageOpenedAtom);
 	const lib = useAtomValue(libraryAtom);
 	const live = song ? (lib?.songs.find((s) => s.id === song.id) ?? song) : null;
@@ -303,6 +419,12 @@ export const SongMenu: FC = () => {
 							<div style={{ minWidth: 0 }}>
 								<div className="m-song-title">{live.name}</div>
 								<div className="m-song-sub">{live.artists}</div>
+								{eraOn && (live.era || live.rec || live.leak) && (
+									<div className="m-info-line">
+										{live.era && <EraTag era={live.era} long />}
+										<span>{infoLine({ recordedAt: live.rec, leakedAt: live.leak })}</span>
+									</div>
+								)}
 							</div>
 						</div>
 						<div className="m-menu-group">
@@ -344,6 +466,22 @@ export const SongMenu: FC = () => {
 									Zum Album: {live.album}
 								</MenuItem>
 							)}
+							{eraOn && live.era && (
+								<MenuItem
+									icon="sparkles"
+									onClick={act(() => {
+										setLyric(false);
+										navigate({ kind: "era", name: live.era ?? "" });
+									})}
+								>
+									Zur Ära: {live.era}
+								</MenuItem>
+							)}
+							{eraOn && (
+								<MenuItem icon="timer" onClick={act(() => setInfoTarget(live))}>
+									Ära & Leak-Infos bearbeiten
+								</MenuItem>
+							)}
 							{playlistId !== null && (
 								<MenuItem icon="close" danger onClick={act(() => removeFromPlaylist(playlistId, live.id))}>
 									Aus dieser Playlist entfernen
@@ -354,6 +492,7 @@ export const SongMenu: FC = () => {
 				)}
 			</Sheet>
 			<AddToPlaylistSheet />
+			<SongInfoSheet />
 		</>
 	);
 };

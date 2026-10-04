@@ -7,6 +7,7 @@ import { db } from "../db.ts";
 import { queueManager } from "../store.ts";
 import { useBlobUrl } from "../utils/hooks.ts";
 import { MilestonesSection } from "../components/Milestones.tsx";
+import { WrappedButton } from "../components/SongInfoTools.tsx";
 import { buildRanges, computeStats, getYearsWithPlays, type StatsResult } from "../utils/stats.ts";
 
 // ---------------------------------------------------------------------------
@@ -362,13 +363,16 @@ export const StatsPage: FC = () => {
 
 	return (
 		<PageContainer back title={t("stats.title", "Dein Rückblick")}>
-			<SegmentedControl.Root value={range.id} onValueChange={setRangeId} mb="4">
-				{ranges.map((r) => (
-					<SegmentedControl.Item key={r.id} value={r.id}>
-						{r.label}
-					</SegmentedControl.Item>
-				))}
-			</SegmentedControl.Root>
+			<Flex gap="3" align="center" wrap="wrap" mb="4">
+				<SegmentedControl.Root value={range.id} onValueChange={setRangeId}>
+					{ranges.map((r) => (
+						<SegmentedControl.Item key={r.id} value={r.id}>
+							{r.label}
+						</SegmentedControl.Item>
+					))}
+				</SegmentedControl.Root>
+				{stats && stats.totalMinutes >= 1 && <WrappedButton range={range} label={range.label} />}
+			</Flex>
 
 			{!stats ? (
 				<Flex justify="center" mt="9">

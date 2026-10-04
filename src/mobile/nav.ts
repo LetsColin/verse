@@ -9,6 +9,7 @@ export type View =
 	| { kind: "smart"; id: SmartId }
 	| { kind: "artist"; name: string }
 	| { kind: "album"; name: string }
+	| { kind: "era"; name: string }
 	| { kind: "recap" }
 	| { kind: "quiz" }
 	| { kind: "equalizer" };

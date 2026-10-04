@@ -11,6 +11,7 @@ import {
 	TextField,
 } from "@radix-ui/themes";
 import classNames from "classnames";
+import { EraChip } from "./SongInfoTools.tsx";
 import { useLiveQuery } from "dexie-react-hooks";
 import { type CSSProperties, type FC, type PropsWithChildren, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -270,12 +271,16 @@ export const SongRow: FC<{
 	playlistId?: number;
 	onPlay: () => void;
 	extra?: ReactNode;
-}> = ({ song, index, active, selected, playlistId, onPlay, extra }) => {
+	/** Versionen-Knopf bzw. Versions-Name (bei aufgeklappten Versionen) */
+	version?: ReactNode;
+	/** Zeile ist eine Version unter einem Song (eingerückt) */
+	child?: boolean;
+}> = ({ song, index, active, selected, playlistId, onPlay, extra, version, child }) => {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const cover = useBlobUrl(song.cover);
 	return (
-		<div className={classNames("song-row", active && "active", selected && "selected")} onDoubleClick={onPlay}>
+		<div className={classNames("song-row", active && "active", selected && "selected", child && "version-child")} onDoubleClick={onPlay}>
 			{index !== undefined && (
 				<Text size="1" color="gray" style={{ width: 28, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
 					{index + 1}
@@ -283,7 +288,11 @@ export const SongRow: FC<{
 			)}
 			<div className="thumb" style={{ backgroundImage: cover ? `url(${cover})` : undefined }} />
 			<div className="meta">
-				<div className="song-name">{song.songName || t("page.playlist.music.unknownSongName", "Unbekannter Song {{id}}", { id: song.id })}</div>
+				<div className="song-name">
+					{song.songName || t("page.playlist.music.unknownSongName", "Unbekannter Song {{id}}", { id: song.id })}
+					{version}
+					<EraChip era={song.era} short />
+				</div>
 				<div className="song-sub">
 					{splitArtists(song.songArtists).map((a, i) => (
 						<span key={a}>
