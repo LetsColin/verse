@@ -175,7 +175,7 @@ export interface AmllBridge {
 		onThemeChanged(cb: (dark: boolean) => void): Unlisten;
 	};
 	ws: {
-		start(addr: string): Promise<void>;
+		start(addr: string, token: string): Promise<void>;
 		stop(): Promise<void>;
 		broadcast(payload: unknown): Promise<void>;
 		connections(): Promise<string[]>;
@@ -207,9 +207,10 @@ export interface AmllBridge {
 	};
 	ext: {
 		dir(): Promise<string>;
-		list(): Promise<{ fileName: string; scriptData: string }[]>;
+		list(): Promise<{ fileName: string; scriptData: string; hash?: string; trusted?: boolean }[]>;
+		checkTrust(fileName: string, hash: string): Promise<boolean>;
 		install(files: string[]): Promise<void>;
-		setEnabled(fileName: string, enabled: boolean): Promise<void>;
+		setEnabled(fileName: string, enabled: boolean): Promise<boolean>;
 		remove(fileName: string): Promise<void>;
 		openDir(): Promise<string>;
 		createWindow(extId: string, windowId: string, options?: unknown): Promise<string>;

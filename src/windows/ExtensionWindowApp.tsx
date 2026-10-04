@@ -2,7 +2,7 @@ import { Callout, Flex, Spinner } from "@radix-ui/themes";
 import { type ComponentType, type FC, useEffect, useState } from "react";
 import i18n from "../i18n.ts";
 import { PlayerExtensionContext, runExtensionScript } from "../extensions/context.ts";
-import { loadAllExtensionMeta } from "../extensions/state.ts";
+import { ExtensionLoadResult, loadAllExtensionMeta } from "../extensions/state.ts";
 
 /** Separates Fenster einer Erweiterung (ExtensionContext.windows.create) */
 export const ExtensionWindowApp: FC = () => {
@@ -19,6 +19,7 @@ export const ExtensionWindowApp: FC = () => {
 			try {
 				const meta = (await loadAllExtensionMeta()).find((m) => m.id === extId);
 				if (!meta) throw new Error(`Erweiterung ${extId} nicht gefunden`);
+				if (meta.loadResult !== ExtensionLoadResult.Loadable) throw new Error("Erweiterung ist nicht freigegeben");
 				const extI18n = i18n.cloneInstance({ ns: [extId, "translation"], defaultNS: extId });
 				context = new PlayerExtensionContext(meta, extI18n, "extension-window", { id: winId, label });
 				await runExtensionScript(context);

@@ -19,8 +19,6 @@ const opts = { getOnInit: true } as const;
 /** Handy-Zugang (Server für die iPhone-App) */
 export const mobileEnabledAtom = atomWithStorage("amll-clone.mobile.enabled", false, undefined, opts);
 export const mobilePortAtom = atomWithStorage("amll-clone.mobile.port", 47800, undefined, opts);
-/** Zusätzlich im Heimnetz ohne Tailscale erreichbar (nur Streaming, keine Offline-Downloads) */
-export const mobileLanAtom = atomWithStorage("amll-clone.mobile.lan", false, undefined, opts);
 /** Geheimer Kopplungs-Code (steckt im QR-Code) */
 export const mobileTokenAtom = atomWithStorage("amll-clone.mobile.token", "", undefined, opts);
 export const mobileStatusAtom = atom<MobileServerStatus & { error?: string }>({ running: false, clients: 0, lanAddresses: [] });
@@ -251,7 +249,6 @@ const handlers: Record<string, Handler> = {
 export const MobileBridge: FC = () => {
 	const enabled = useAtomValue(mobileEnabledAtom);
 	const port = useAtomValue(mobilePortAtom);
-	const lan = useAtomValue(mobileLanAtom);
 	const [token, setToken] = useAtom(mobileTokenAtom);
 	const [, setStatus] = useAtom(mobileStatusAtom);
 
@@ -265,10 +262,10 @@ export const MobileBridge: FC = () => {
 			return;
 		}
 		window.amll.mobile
-			.start({ port, lan, token })
+			.start({ port, lan: false, token })
 			.then(setStatus)
 			.catch((e) => setStatus({ running: false, clients: 0, lanAddresses: [], error: String(e?.message ?? e) }));
-	}, [enabled, port, lan, token, setStatus]);
+	}, [enabled, port, token, setStatus]);
 
 	useEffect(() => {
 		if (!enabled) return;

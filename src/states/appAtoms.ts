@@ -52,6 +52,17 @@ export const enableAlwaysOnTopAtom = atom(
 );
 
 export const wsProtocolListenAddrAtom = stored("wsProtocolListenAddr", "localhost:11444");
+function wsAccessToken() {
+	const key = "amll-clone.wsAccessToken";
+	try {
+		const current = JSON.parse(localStorage.getItem(key) ?? "null");
+		if (typeof current === "string" && /^[a-f0-9]{48}$/.test(current)) return current;
+	} catch { /* Neuer Schlüssel bei fehlenden/ungültigen Einstellungen. */ }
+	const token = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
+	localStorage.setItem(key, JSON.stringify(token));
+	return token;
+}
+export const wsProtocolAccessTokenAtom = stored("wsAccessToken", wsAccessToken());
 export const wsProtocolConnectedAddrsAtom = atom(new Set<string>());
 export const showStatJSFrameAtom = stored("showStatJSFrame", false);
 export const hideNowPlayingBarAtom = atom(false);

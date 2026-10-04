@@ -20,10 +20,11 @@ const ExtensionCard: FC<{ meta: ExtensionMetaState }> = ({ meta }) => {
 	const lng = i18n.language;
 	const name = String(meta[`name:${lng}`] ?? meta.name ?? meta.id ?? meta.fileName);
 	const description = String(meta[`description:${lng}`] ?? meta.description ?? "");
-	const enabled = meta.loadResult !== ExtensionLoadResult.Disabled && !meta.fileName.endsWith(".disabled");
+	const enabled = meta.loadResult === ExtensionLoadResult.Loadable;
 	const SettingsComponent = loaded?.context.registeredInjectPointComponent.settings;
 
 	const statusText: Record<string, string> = {
+		[ExtensionLoadResult.Untrusted]: t("extension.untrusted", "Freigabe erforderlich"),
 		[ExtensionLoadResult.InvaildExtensionFile]: t("extension.error.invaildPluginFile", "Ungültige Erweiterungsdatei"),
 		[ExtensionLoadResult.ExtensionIdConflict]: t("extension.error.pluginIdConflict", "Erweiterungs-ID-Konflikt"),
 		[ExtensionLoadResult.MissingMetadata]: t("extension.error.missingMetadata", "Pflicht-Metadaten fehlen (@id, @version, @icon)"),
@@ -56,8 +57,10 @@ const ExtensionCard: FC<{ meta: ExtensionMetaState }> = ({ meta }) => {
 					checked={enabled}
 					disabled={meta.loadResult === ExtensionLoadResult.InvaildExtensionFile}
 					onCheckedChange={async (v) => {
-						await window.amll.ext.setEnabled(meta.fileName, v);
+						if (!await window.amll.ext.setEnabled(meta.fileName, v)) return;
 						await reload();
+						// Bereits ausgeführte Skripte lassen sich nicht verlässlich entladen.
+						if (!v && loaded) await window.amll.app.restart();
 					}}
 				/>
 				<IconButton variant="soft" color="red" onClick={() => setConfirm(true)}>
@@ -85,6 +88,7 @@ const ExtensionCard: FC<{ meta: ExtensionMetaState }> = ({ meta }) => {
 								onClick={async () => {
 									await window.amll.ext.remove(meta.fileName);
 									await reload();
+									if (loaded) await window.amll.app.restart();
 								}}
 							>
 								{t("extension.remove.confirm", "Entfernen")}
@@ -110,7 +114,7 @@ export const ExtensionSettings: FC = () => {
 				<Callout.Text>
 					{t(
 						"settings.extension.safetyWarning",
-						"Jede Erweiterung kann auf alle deine Daten zugreifen und sie verändern, einschließlich Playlists und Song-Metadaten. Installiere nur Erweiterungen aus vertrauenswürdigen Quellen!",
+						"Erweiterungen benötigen vor dem ersten Start eine Freigabe. Sie laufen mit weitreichenden Rechten und können deine Bibliothek sowie Dateien verändern. Installiere und aktiviere nur Erweiterungen, denen du vertraust. Geänderte Skripte müssen erneut freigegeben werden.",
 					)}
 				</Callout.Text>
 			</Callout.Root>

@@ -1563,10 +1563,16 @@ textarea {
 }
 
 /* ---------- Versionen & Ären in Songlisten ---------- */
-.song-row .song-name {
+.song-row .song-name.with-tags {
 	display: flex;
 	align-items: center;
 	gap: 6px;
+}
+.song-row .song-name .name-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .version-badge {
 	flex-shrink: 0;

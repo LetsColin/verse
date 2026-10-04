@@ -102,11 +102,20 @@ export async function renderShareImage(data: WrappedData, coverFor: (songId: str
 	const top = data.topSongs[0];
 	const cover = top ? await loadImage(coverFor(top.songId)) : null;
 	if (cover) {
-		ctx.save();
-		ctx.filter = "blur(70px) saturate(1.5)";
-		ctx.globalAlpha = 0.55;
-		ctx.drawImage(cover, -200, -200, W + 400, W + 400);
-		ctx.restore();
+		// Weichzeichnen ohne ctx.filter (das gibt es in iOS-Safari nicht): winzig zeichnen, glatt aufziehen
+		const tiny = document.createElement("canvas");
+		tiny.width = tiny.height = 24;
+		const tctx = tiny.getContext("2d");
+		if (tctx) {
+			tctx.imageSmoothingQuality = "high";
+			tctx.drawImage(cover, 0, 0, 24, 24);
+			ctx.save();
+			ctx.imageSmoothingEnabled = true;
+			ctx.imageSmoothingQuality = "high";
+			ctx.globalAlpha = 0.6;
+			ctx.drawImage(tiny, -200, -200, W + 400, W + 400);
+			ctx.restore();
+		}
 	}
 	const shade = ctx.createLinearGradient(0, 0, 0, H);
 	shade.addColorStop(0, "rgba(0,0,0,0.05)");

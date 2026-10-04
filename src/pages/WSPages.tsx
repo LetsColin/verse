@@ -29,12 +29,15 @@ import {
 	musicContextModeAtom,
 	wsProtocolConnectedAddrsAtom,
 	wsProtocolListenAddrAtom,
+	wsProtocolAccessTokenAtom,
 } from "../states/appAtoms.ts";
 
 /** Seite „Als WS-Protokoll-Empfänger“ – startet den WS-Server und zeigt verbundene Clients */
 export const WSRecvPage: FC = () => {
 	const { t } = useTranslation();
 	const [addr, setAddr] = useAtom(wsProtocolListenAddrAtom);
+	const token = useAtomValue(wsProtocolAccessTokenAtom);
+	const connectionUrl = `ws://${addr || "127.0.0.1:11444"}/?token=${encodeURIComponent(token)}`;
 	const [draft, setDraft] = useState(addr);
 	const connected = useAtomValue(wsProtocolConnectedAddrsAtom);
 	const setMode = useSetAtom(musicContextModeAtom);
@@ -55,7 +58,7 @@ export const WSRecvPage: FC = () => {
 			<Card>
 				<Flex align="center" gap="3" wrap="wrap">
 					<Text style={{ flex: 1 }}>{t("page.ws.recv.openNetworkAddress", "Lausch-Adresse")}</Text>
-					<TextField.Root placeholder="0.0.0.0:11444" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && setAddr(draft)} />
+					<TextField.Root placeholder="127.0.0.1:11444" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && setAddr(draft)} />
 					<Button onClick={() => { setError(""); setAddr(draft); }} disabled={draft === addr}>
 						{t("page.ws.recv.apply", "Übernehmen")}
 					</Button>
@@ -68,10 +71,13 @@ export const WSRecvPage: FC = () => {
 				<Callout.Text>
 					{t(
 						"page.ws.recv.tip",
-						"Nach dem Verbinden mit einem Client musst du eventuell einmal den Song wechseln, damit die Infos synchronisiert werden. Um den Server fürs Netzwerk zu öffnen, setze den Host auf „0.0.0.0“.",
+						"Der Empfänger ist nur auf diesem PC erreichbar und benötigt einen Zugangsschlüssel. Kopiere die vollständige Verbindungsadresse in deinen Client. Nach dem Verbinden musst du eventuell einmal den Song wechseln.",
 					)}
 				</Callout.Text>
 			</Callout.Root>
+			<Button mt="2" variant="soft" onClick={() => navigator.clipboard.writeText(connectionUrl)}>
+				{t("page.ws.recv.copyConnection", "Verbindungsadresse kopieren")}
+			</Button>
 			{error && (
 				<Callout.Root mt="2" color="red">
 					<Callout.Text>{error}</Callout.Text>

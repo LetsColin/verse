@@ -8,7 +8,6 @@ import { toast } from "react-toastify";
 import { Group, NumberRow, Row, SwitchRow } from "../components/SettingsParts.tsx";
 import {
 	mobileEnabledAtom,
-	mobileLanAtom,
 	mobilePortAtom,
 	mobileStatusAtom,
 	mobileTokenAtom,
@@ -167,7 +166,6 @@ export const MobileSettings: FC = () => {
 	const { t } = useTranslation();
 	const enabled = useAtomValue(mobileEnabledAtom);
 	const port = useAtomValue(mobilePortAtom);
-	const lan = useAtomValue(mobileLanAtom);
 	const status = useAtomValue(mobileStatusAtom);
 	const setToken = useSetAtom(mobileTokenAtom);
 	const [ts, setTs] = useState<TailscaleStatus | null>(null);
@@ -350,15 +348,8 @@ export const MobileSettings: FC = () => {
 			)}
 
 			{enabled && (
-				<Group title={t("mobile.lan", "Heimnetz ohne Tailscale")}>
-					<SwitchRow
-						label="Auch im WLAN ohne Tailscale erreichbar"
-						description="Web-App: zum Ausprobieren, nur zu Hause, nur Streaming. Verse-App: nimmt zu Hause automatisch diesen direkten Weg. Windows fragt beim ersten Mal nach der Firewall-Freigabe."
-						configAtom={mobileLanAtom}
-					/>
-					{lan && status.lanAddresses[0] && (
-						<PairCard url={`http://${status.lanAddresses[0]}:${port}`} allowApp={false} note="Nur im selben WLAN. Downloads gehen hier nicht." />
-					)}
+				<Group title="Sichere Verbindung">
+					<Text as="p" size="2" color="gray">Die Verbindung zum iPhone erfolgt verschlüsselt über Tailscale – auch zu Hause im WLAN. Die bisherige unverschlüsselte WLAN-Freigabe ist abgeschaltet.</Text>
 					<NumberRow label="Port" description="Nur ändern, wenn 47800 schon belegt ist." configAtom={mobilePortAtom} min={1024} max={65535} step={1} />
 				</Group>
 			)}

@@ -52,6 +52,9 @@ export async function runCiTest(server: string, token: string) {
 		log(`Pegel/Live-Aktivität: ${JSON.stringify(live)}`);
 		const lv = [...((live.freshLevels as number[] | undefined) ?? []), ...((live.meterLevels as number[] | undefined) ?? [])];
 		if (!((live.meterFrames as number) > 0) || !lv.length || Math.max(...lv) < 0.3) log("FEHLER: Pegelmessung liefert keine Werte");
+		// Das kleine Cover für die Live-Aktivität muss geladen und klein genug sein (Grenze von iOS: 4 KB für alles)
+		if (!live.hasArt) log("FEHLER: Cover für die Live-Aktivität fehlt");
+		else if (typeof live.stateArtBytes === "number" && live.stateArtBytes > 2000) log(`FEHLER: Cover der Live-Aktivität zu groß (${live.stateArtBytes} B)`);
 
 		// Kurz vor Schluss springen → der native Player muss nahtlos zum nächsten Song wechseln
 		player.seek(Math.max(0, s.duration - 1.5));

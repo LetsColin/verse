@@ -40,6 +40,7 @@ import {
 	languageAtom,
 	wsProtocolConnectedAddrsAtom,
 	wsProtocolListenAddrAtom,
+	wsProtocolAccessTokenAtom,
 } from "../states/appAtoms.ts";
 import { handleTTMLParsing } from "../utils/ttml-parser.ts";
 import { FFTToLowPassContext } from "./FFTToLowPassContext.tsx";
@@ -72,6 +73,7 @@ function toBytes(data: unknown): Uint8Array {
  */
 export const WSProtocolMusicContext: FC = () => {
 	const listenAddr = useAtomValue(wsProtocolListenAddrAtom);
+	const accessToken = useAtomValue(wsProtocolAccessTokenAtom);
 	const fftRange = useAtomValue(fftDataRangeAtom);
 	const setConnected = useSetAtom(wsProtocolConnectedAddrsAtom);
 	const store = useStore();
@@ -244,7 +246,7 @@ export const WSProtocolMusicContext: FC = () => {
 		);
 		const offError = window.amll.ws.onError((msg) => console.warn(msg));
 
-		window.amll.ws.start(listenAddr || "127.0.0.1:11444");
+		window.amll.ws.start(listenAddr || "127.0.0.1:11444", accessToken);
 		window.amll.ws.connections().then((a) => setConnected(new Set(a)));
 
 		return () => {
@@ -272,7 +274,7 @@ export const WSProtocolMusicContext: FC = () => {
 			store.set(musicPlayingAtom, false);
 			store.set(musicLyricLinesAtom, []);
 		};
-	}, [listenAddr, setConnected, store, t]);
+	}, [listenAddr, accessToken, setConnected, store, t]);
 
 	return <FFTToLowPassContext />;
 };

@@ -288,8 +288,8 @@ export const SongRow: FC<{
 			)}
 			<div className="thumb" style={{ backgroundImage: cover ? `url(${cover})` : undefined }} />
 			<div className="meta">
-				<div className="song-name">
-					{song.songName || t("page.playlist.music.unknownSongName", "Unbekannter Song {{id}}", { id: song.id })}
+				<div className="song-name with-tags">
+					<span className="name-text">{song.songName || t("page.playlist.music.unknownSongName", "Unbekannter Song {{id}}", { id: song.id })}</span>
 					{version}
 					<EraChip era={song.era} short />
 				</div>

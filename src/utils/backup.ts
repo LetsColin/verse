@@ -18,6 +18,7 @@ export const lastBackupAtom = atomWithStorage("amll-clone.backup.last", 0, undef
 export const backupBusyAtom = atom<string | null>(null);
 
 const SETTINGS_PREFIXES = ["amll-clone.", "amll-react-full."];
+const PRIVATE_SETTINGS = new Set(["amll-clone.mobile.token", "amll-clone.wsAccessToken"]);
 const FORMAT_VERSION = 1;
 export const BACKUP_EXTENSION = "versebackup";
 const LEGACY_EXTENSION = "amllbackup";
@@ -87,7 +88,7 @@ export async function createBackup(includeCovers: boolean, onProgress?: (text: s
 	const settings: Record<string, string> = {};
 	for (let k = 0; k < localStorage.length; k++) {
 		const key = localStorage.key(k);
-		if (key && SETTINGS_PREFIXES.some((p) => key.startsWith(p)) && !key.startsWith("amll-clone.backup.last")) {
+		if (key && SETTINGS_PREFIXES.some((p) => key.startsWith(p)) && !PRIVATE_SETTINGS.has(key) && !key.startsWith("amll-clone.backup.last")) {
 			settings[key] = localStorage.getItem(key) ?? "";
 		}
 	}
@@ -159,10 +160,10 @@ export async function restoreBackup(data: Uint8Array, onProgress?: (text: string
 
 	onProgress?.("Einstellungen …");
 	for (const key of Object.keys(localStorage)) {
-		if (SETTINGS_PREFIXES.some((p) => key.startsWith(p)) && !key.startsWith("amll-clone.backup.")) localStorage.removeItem(key);
+		if (SETTINGS_PREFIXES.some((p) => key.startsWith(p)) && !PRIVATE_SETTINGS.has(key) && !key.startsWith("amll-clone.backup.")) localStorage.removeItem(key);
 	}
 	for (const [k, v] of Object.entries(manifest.settings)) {
-		if (!k.startsWith("amll-clone.backup.")) localStorage.setItem(k, v);
+		if (SETTINGS_PREFIXES.some((p) => k.startsWith(p)) && !PRIVATE_SETTINGS.has(k) && !k.startsWith("amll-clone.backup.") && typeof v === "string") localStorage.setItem(k, v);
 	}
 }
 

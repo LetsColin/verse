@@ -128,6 +128,9 @@ const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (
 
 /** Führt ein Erweiterungsskript mit `extensionContext` als `this` und bereitgestellten Modulen aus */
 export async function runExtensionScript(context: PlayerExtensionContext) {
+	if (!await window.amll.ext.checkTrust(context.extensionMeta.fileName, String(context.extensionMeta.scriptHash))) {
+		throw new Error("Diese Erweiterung wurde nicht freigegeben oder ihr Inhalt wurde verändert");
+	}
 	const g = globalThis as Record<string, unknown>;
 	g.React = React;
 	g.ReactDOM = ReactDOM;

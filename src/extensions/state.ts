@@ -5,6 +5,7 @@ import type { PlayerExtensionContext } from "./context.ts";
 export enum ExtensionLoadResult {
 	Loadable = "loadable",
 	Disabled = "disabled",
+	Untrusted = "untrusted",
 	InvaildExtensionFile = "invaild-extension-file",
 	ExtensionIdConflict = "extension-id-conflict",
 	MissingMetadata = "missing-metadata",
@@ -46,6 +47,7 @@ export function parseExtensionMeta(fileName: string, scriptData: string): Extens
 		const m = META_REGEX.exec(trimmed);
 		if (!m) break;
 		const [, key, value] = m;
+		if (!["id", "version", "icon", "dependency", "name", "description"].includes(key.split(":")[0])) continue;
 		const existing = meta[key];
 		if (Array.isArray(existing)) existing.push(value.trim());
 		else if (existing && key !== "id") meta[key] = [existing as string, value.trim()];
@@ -69,7 +71,12 @@ export function parseExtensionMeta(fileName: string, scriptData: string): Extens
 
 export async function loadAllExtensionMeta(): Promise<ExtensionMetaState[]> {
 	const files = await window.amll.ext.list();
-	const metas = files.map((f) => parseExtensionMeta(f.fileName, f.scriptData));
+	const metas = files.map((f) => {
+		const meta = parseExtensionMeta(f.fileName, f.scriptData);
+		meta.scriptHash = f.hash ?? "";
+		if (meta.loadResult === ExtensionLoadResult.Loadable && !f.trusted) meta.loadResult = ExtensionLoadResult.Untrusted;
+		return meta;
+	});
 	const counts = new Map<string, number>();
 	for (const m of metas) if (m.id) counts.set(m.id, (counts.get(m.id) ?? 0) + 1);
 	const loadableIds = new Set(
