@@ -1,5 +1,5 @@
 import classNames from "classnames";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { type FC, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EQ_BAND_FREQS, EQ_PRESETS } from "../audio/eq-presets.ts";
 import {
@@ -30,7 +30,7 @@ import { Cover } from "./parts.tsx";
 import { cachedCall, callPc, milestoneLabel, MILESTONE_TITLE, milestoneValue, type PcMilestone, type PcStats, tierInfo } from "./pcdata.ts";
 import { player } from "./player.ts";
 import { connectionAtom, libraryAtom, type MSong, songMapAtom } from "./store.ts";
-import { Group, PageHeader, Row, Segment, Switch } from "./ui.tsx";
+import { Group, heroTopAtom, PageHeader, Row, Segment, Switch } from "./ui.tsx";
 
 const nf = new Intl.NumberFormat("de-DE");
 
@@ -52,6 +52,13 @@ const StoryButton: FC<{ range: Exclude<Range, "week"> }> = ({ range }) => {
 	const [loading, setLoading] = useState(false);
 	const map = useAtomValue(songMapAtom);
 	const name = useAtomValue(userNameAtom);
+	// Die Story hat bunte, dunkle Hintergründe: Uhrzeit und Akku oben hell anzeigen
+	const setLightStatus = useSetAtom(heroTopAtom);
+	useEffect(() => {
+		if (!data) return;
+		setLightStatus(true);
+		return () => setLightStatus(false);
+	}, [data, setLightStatus]);
 	const coverFor = useCallback((id: string) => coverUrl(map.get(id), 600), [map]);
 	const label = range === "month" ? "Monat" : range === "year" ? "Jahr" : "Gesamt-Rückblick";
 	const open = async () => {

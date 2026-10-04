@@ -13,6 +13,19 @@ private extension Color {
 }
 
 @available(iOS 16.2, *)
+private extension VerseActivityAttributes.ContentState {
+    /// Veraltete Aktivität (App wurde beendet, kein Update mehr): als pausiert zeigen statt „spielt gerade“
+    func settled(_ stale: Bool) -> VerseActivityAttributes.ContentState {
+        guard stale else { return self }
+        var s = self
+        s.playing = false
+        s.levels = []
+        s.lyric = ""
+        return s
+    }
+}
+
+@available(iOS 16.2, *)
 private struct Progress: View {
     let state: VerseActivityAttributes.ContentState
 
@@ -137,40 +150,41 @@ private struct LockScreenView: View {
 struct VerseLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: VerseActivityAttributes.self) { context in
-            LockScreenView(state: context.state)
+            LockScreenView(state: context.state.settled(context.isStale))
         } dynamicIsland: { context in
-            DynamicIsland {
+            let state = context.state.settled(context.isStale)
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Artwork(art: context.state.art, tint: context.state.tint, playing: context.state.playing, size: 52, radius: 12)
+                    Artwork(art: state.art, tint: state.tint, playing: state.playing, size: 52, radius: 12)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    LevelBars(levels: context.state.levels, playing: context.state.playing, color: Color(hex: context.state.tint), height: 24, barWidth: 4)
+                    LevelBars(levels: state.levels, playing: state.playing, color: Color(hex: state.tint), height: 24, barWidth: 4)
                         .frame(maxHeight: .infinity)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(context.state.title).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                        Text(context.state.artist).font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
+                        Text(state.title).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                        Text(state.artist).font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 6) {
-                        if !context.state.lyric.isEmpty {
-                            Text(context.state.lyric).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+                        if !state.lyric.isEmpty {
+                            Text(state.lyric).font(.system(size: 15, weight: .semibold)).lineLimit(2)
                         }
-                        Progress(state: context.state)
+                        Progress(state: state)
                     }
                 }
             } compactLeading: {
-                LevelBars(levels: context.state.levels, playing: context.state.playing, color: Color(hex: context.state.tint), height: 14, barWidth: 3)
+                LevelBars(levels: state.levels, playing: state.playing, color: Color(hex: state.tint), height: 14, barWidth: 3)
                     .padding(.leading, 2)
             } compactTrailing: {
-                Artwork(art: context.state.art, tint: context.state.tint, playing: context.state.playing, size: 23, radius: 6)
+                Artwork(art: state.art, tint: state.tint, playing: state.playing, size: 23, radius: 6)
             } minimal: {
-                Artwork(art: context.state.art, tint: context.state.tint, playing: context.state.playing, size: 22, radius: 11)
+                Artwork(art: state.art, tint: state.tint, playing: state.playing, size: 22, radius: 11)
             }
-            .keylineTint(Color(hex: context.state.tint))
+            .keylineTint(Color(hex: state.tint))
         }
     }
 }

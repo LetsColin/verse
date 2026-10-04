@@ -167,6 +167,7 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         nc.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         nc.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+        nc.addObserver(self, selector: #selector(appWillTerminate), name: UIApplication.willTerminateNotification, object: nil)
         live.levelsProvider = { AudioMeter.shared.read() }
 
         setupRemoteCommands()
@@ -931,6 +932,10 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func getRoute(_ call: CAPPluginCall) {
         DispatchQueue.main.async { call.resolve(self.routeInfo()) }
+    }
+
+    @objc private func appWillTerminate() {
+        live.endNow()
     }
 
     @objc private func routeChanged(_ note: Notification) {

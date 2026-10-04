@@ -252,7 +252,10 @@ final class LiveActivityController {
         // Unveränderte Zustände nicht erneut senden (die Position zählt die Aktivität selbst weiter)
         if !force, let last = lastSent as? VerseActivityAttributes.ContentState, last == state { return }
         lastSent = state
-        let content = ActivityContent(state: state, staleDate: nil)
+        // Wird die App beendet, kommen keine Updates mehr: nach dem Songende gilt die Aktivität als veraltet
+        // (das Widget zeigt sie dann als pausiert). Neue Songs und Updates schieben das Datum wieder weiter.
+        let stale: Date? = n.playing && n.duration > 0 ? Date().addingTimeInterval(max(0, n.duration - position()) + 25) : nil
+        let content = ActivityContent(state: state, staleDate: stale)
         if let activity = activityRef as? Activity<VerseActivityAttributes>, activity.activityState == .active {
             Task { await activity.update(content) }
             return
@@ -266,6 +269,28 @@ final class LiveActivityController {
         // Starten geht nur, solange die App im Vordergrund ist
         guard UIApplication.shared.applicationState == .active else { return }
         activityRef = try? Activity.request(attributes: VerseActivityAttributes(), content: content, pushType: nil)
+        #endif
+    }
+
+    /// Beim Beenden der App: Aktivität sofort wegnehmen (wartet kurz, bis iOS sie entfernt hat)
+    func endNow() {
+        lyricTimer?.invalidate()
+        lyricTimer = nil
+        meterTimer?.invalidate()
+        meterTimer = nil
+        now = nil
+        lastSent = nil
+        #if canImport(ActivityKit)
+        guard #available(iOS 16.2, *) else { return }
+        let list = Activity<VerseActivityAttributes>.activities
+        activityRef = nil
+        guard !list.isEmpty else { return }
+        let done = DispatchSemaphore(value: 0)
+        Task {
+            for a in list { await a.end(nil, dismissalPolicy: .immediate) }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 1.0)
         #endif
     }
 
