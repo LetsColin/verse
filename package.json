@@ -1,7 +1,7 @@
 {
   "name": "verse",
   "productName": "Verse",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "description": "Verse – Musikplayer mit Apple-Music-artigen Lyrics (basiert auf AMLL)",
   "main": "electron/main.cjs",
@@ -12,7 +12,9 @@
     "start": "vite build && electron .",
     "dist": "vite build && electron-builder --win",
     "build:ios": "vite build -c vite.ios.config.ts && cap sync ios",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "test": "node --test tests/*.test.cjs",
+    "test:audio": "vite build && node tests/run-audio-smoke.cjs"
   },
   "build": {
     "appId": "de.colin.verse",
@@ -44,7 +46,11 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "Verse-Setup-${version}.${ext}"
-    }
+    },
+    "electronLanguages": [
+      "de",
+      "en-US"
+    ]
   },
   "dependencies": {
     "ffmpeg-static": "^5.3.0",

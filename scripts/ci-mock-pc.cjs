@@ -84,7 +84,7 @@ server
 	.start({
 		port: 47811,
 		host: "127.0.0.1",
-		token: "citest",
+		token: "ci-test-token-0123456789-abcdefghij",
 		name: "CI-PC",
 		version: "ci",
 		distDir: path.join(__dirname, "..", "dist-ios"),

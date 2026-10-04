@@ -26,7 +26,7 @@ xcrun simctl install "$DEV" out/sim/Verse.app || { echo "::error::Installation i
 
 shot() { xcrun simctl io "$DEV" screenshot "$OUT/$1.png" > /dev/null 2>&1; }
 
-xcrun simctl launch --console "$DEV" de.colin.verse -VerseCIServer http://127.0.0.1:47811 -VerseCIToken citest > "$OUT/app-1.log" 2>&1 &
+xcrun simctl launch --console "$DEV" de.colin.verse -VerseCIServer http://127.0.0.1:47811 -VerseCIToken ci-test-token-0123456789-abcdefghij > "$OUT/app-1.log" 2>&1 &
 for i in $(seq -w 1 16); do
 	sleep 5
 	shot "1-ablauf-$i"

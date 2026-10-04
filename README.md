@@ -13,6 +13,7 @@ npm install
 npm run start      # baut die Oberfläche und startet die App
 npm run dev        # Entwicklungsmodus mit Hot Reload
 npm run dist       # erzeugt den Installer release/Verse-Setup-<version>.exe
+npm test           # Regressionstests für Medien, Cache, Lyrics und Zugriffsrechte
 ```
 
 Die fertige Installationsdatei liegt nach `npm run dist` unter `release/`.
@@ -34,12 +35,12 @@ Die fertige Installationsdatei liegt nach `npm run dist` unter `release/`.
 | Song-Überschreibungsdaten (Titel, Interpreten, Album, Cover als Bild **oder Video**) | ✅ ändert nie die Originaldatei |
 | Metadaten aus der Datei neu laden | ✅ |
 | Lyrics automatisch finden | ✅ gleichnamige `.ttml/.lys/.yrc/.qrc/.eslrc/.lrc` neben der Audiodatei oder eingebettete Lyrics |
-| AMLL TTML DB: Synchronisation (voll/inkrementell) + Suche + Import | ✅ lädt beim Start automatisch |
+| AMLL TTML DB: vollständiger Abgleich bei neuen Versionen + Suche + Import | ✅ korrigierte/entfernte Texte werden übernommen; bisherige Daten bleiben bei Fehlern erhalten |
 | Warteschlange: Zufall, Wiederholen (aus/alle/eins), entfernen, Wiederherstellung nach Neustart | ✅ zusätzlich Drag & Drop-Sortierung, „Als Nächstes abspielen“ |
 | Suche über Playlists, Titel, Interpreten, Alben, Lyrics-Inhalt mit Filter-Chips | ✅ |
 | Audioqualitäts-Tag (Verlustfrei / Hi-Res Lossless) + Detaildialog | ✅ |
 | Audio-Visualisierung (FFT) und im Takt pulsierender Hintergrund | ✅ mit der originalen `@applemusic-like-lyrics/fft`-Bibliothek |
-| AMLL WS Protocol – Empfänger (BinaryV1 + HybridV2) | ✅ kompatibel zu allen Clients, die das Protokoll sprechen |
+| AMLL WS Protocol – Empfänger (BinaryV1 + HybridV2) | ✅ lokal mit Zugangsschlüssel; vollständige Verbindungsadresse in den Client kopieren |
 | AMLL WS Protocol – Sender | ✅ im Original noch „in Arbeit“, hier funktionsfähig |
 | Systemmediensteuerung (SMTC) / Medientasten | ✅ über die Media Session API |
 | Globale Tastenkürzel Strg+Alt+P / ← / → | ✅ frei belegbar (Einstellungen → Tastenkürzel) |
@@ -73,7 +74,7 @@ Die fertige Installationsdatei liegt nach `npm run dist` unter `release/`.
 | Hör-Meilensteine mit Benachrichtigung | ✅ (zusätzlich, abschaltbar) |
 | Song-Quiz (Bibliothek, Lieblingssongs, Künstler, Charts, Genres, Mix; 4 Schwierigkeiten, Joker, Serien, Rekorde) | ✅ (zusätzlich) |
 | Sanftes Pausieren/Fortsetzen (Ein-/Ausblenden) | ✅ (zusätzlich, abschaltbar) |
-| iPhone-App (Web-App vom PC, über Tailscale auch unterwegs): Streaming, Lyrics, Playlists, Suche, Offline-Downloads, Sync von Favoriten/Playlists/Hörstatistik | ✅ (zusätzlich, Einstellungen → Handy) |
+| iPhone-App über Tailscale HTTPS: Streaming, Lyrics, Playlists, Suche, Offline-Downloads, Sync von Favoriten/Playlists/Hörstatistik | ✅ (zusätzlich, Einstellungen → Handy); die direkte unverschlüsselte WLAN-Freigabe ist abgeschaltet |
 
 ### Unterschiede zum Original
 
@@ -88,6 +89,19 @@ Die fertige Installationsdatei liegt nach `npm run dist` unter `release/`.
 
 Erweiterungen sind einzelne `.js`-Dateien im Ordner `%APPDATA%\Verse\extensions` (Einstellungen → Erweiterungen → Ordner öffnen).
 Beispiel: [`examples/beispiel-erweiterung.js`](examples/beispiel-erweiterung.js).
+
+Ab Version 1.0.1 werden neue Erweiterungen deaktiviert installiert. Auch bestehende Skripte benötigen einmalig eine
+Freigabe über den Schalter in den Einstellungen und einen nativen Bestätigungsdialog. Die Freigabe ist an den SHA-256-Hash
+des Skripts gebunden; geänderte Inhalte müssen erneut freigegeben werden. Beim Deaktivieren oder Entfernen einer geladenen
+Erweiterung startet Verse neu, damit ihr bereits ausgeführter Code nicht weiterläuft.
+
+Das bisherige Erweiterungsformat besitzt **keine eigene Sandbox**: Ein freigegebenes Skript läuft innerhalb der Oberfläche
+und hat weitreichenden Zugriff auf Bibliothek und die Dateischnittstelle. Nur vertrauenswürdige Erweiterungen freigeben.
+Electron-Fenster sind sandboxed; Systemaufrufe prüfen Fenster, Hauptframe und App-Adresse. Nebenfenster erhalten nur die
+für ihre Aufgabe vorgesehenen Systemaufrufe.
+
+Backups enthalten Bibliotheksdaten, Einstellungen und optional Cover, aber **keine Musikdateien**. Handy- und WebSocket-
+Zugangsschlüssel werden nicht exportiert und beim Wiederherstellen nicht aus alten Backups übernommen.
 
 Wichtige Teile von `extensionContext`:
 

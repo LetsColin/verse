@@ -24,7 +24,6 @@ const fsp = require("node:fs/promises");
 const os = require("node:os");
 const { Readable } = require("node:stream");
 const { pathToFileURL } = require("node:url");
-const { spawn } = require("node:child_process");
 
 const wsServer = require("./ws-server.cjs");
 const ttmlDb = require("./ttml-db.cjs");
@@ -34,8 +33,12 @@ const system = require("./system-integration.cjs");
 const quizSource = require("./quiz-source.cjs");
 const mobileServer = require("./mobile-server.cjs");
 const tailscale = require("./tailscale.cjs");
+const { createTranscoder } = require("./transcode.cjs");
+const { trustedSender, extensionPath, mediaFilePath } = require("./security.cjs");
+const { createExtensionTrust, digest } = require("./extension-trust.cjs");
 
-const DEV_URL = process.env.VITE_DEV_SERVER_URL;
+const DEV_URL = !app.isPackaged && /^http:\/\/(localhost|127\.0\.0\.1):\d+\/?$/.test(process.env.VITE_DEV_SERVER_URL || "")
+	? process.env.VITE_DEV_SERVER_URL : undefined;
 // Separater Datenordner (z. B. für Tests): AMLL_USER_DATA=C:\pfad
 if (process.env.AMLL_USER_DATA) {
 	app.setPath("userData", process.env.AMLL_USER_DATA);
@@ -132,7 +135,7 @@ protocol.registerSchemesAsPrivileged([
 			secure: true,
 			supportFetchAPI: true,
 			stream: true,
-			bypassCSP: true,
+			bypassCSP: false,
 			corsEnabled: true,
 		},
 	},
@@ -149,6 +152,15 @@ let taskbarSettings = { align: "auto", mode: "auto", theme: "auto" };
 let taskbarTopmostTimer = null;
 
 const extensionDir = () => path.join(app.getPath("userData"), "extensions");
+const extensionTrust = createExtensionTrust(app.getPath("userData"));
+
+function secureWindow(win) {
+	win.webContents.on("will-navigate", (event) => event.preventDefault());
+	win.webContents.setWindowOpenHandler(({ url }) => {
+		if (/^https?:\/\//.test(url)) shell.openExternal(url);
+		return { action: "deny" };
+	});
+}
 
 function appUrl(hash = "") {
 	if (DEV_URL) return `${DEV_URL}/#${hash}`;
@@ -169,6 +181,7 @@ function createMainWindow() {
 		icon: path.join(__dirname, "icon.png"),
 		webPreferences: {
 			preload: path.join(__dirname, "preload.cjs"),
+			sandbox: true,
 			contextIsolation: true,
 			nodeIntegration: false,
 			// Im Hintergrund darf Windows Verse herunterstufen. Solange Musik läuft, schaltet der
@@ -193,10 +206,7 @@ function createMainWindow() {
 		for (const win of BrowserWindow.getAllWindows()) win.destroy();
 		app.quit();
 	});
-	mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-		if (/^https?:/.test(url)) shell.openExternal(url);
-		return { action: "deny" };
-	});
+	secureWindow(mainWindow);
 }
 
 // Anfragen des Handy-Servers an das Hauptfenster (dort liegt die Bibliothek in der IndexedDB)
@@ -275,8 +285,8 @@ const MIME = {
 
 function handleMediaProtocol() {
 	protocol.handle("amll-media", async (request) => {
-		const url = new URL(request.url);
-		const filePath = decodeURIComponent(url.searchParams.get("p") || "");
+		let filePath;
+		try { filePath = mediaFilePath(request.url); } catch { return new Response("Invalid path", { status: 400 }); }
 		let stat;
 		try {
 			stat = await fsp.stat(filePath);
@@ -290,7 +300,7 @@ function handleMediaProtocol() {
 			let start = m && m[1] ? Number.parseInt(m[1], 10) : 0;
 			let end = m && m[2] ? Number.parseInt(m[2], 10) : stat.size - 1;
 			if (m && !m[1] && m[2]) {
-				start = stat.size - Number.parseInt(m[2], 10);
+				start = Math.max(0, stat.size - Number.parseInt(m[2], 10));
 				end = stat.size - 1;
 			}
 			end = Math.min(end, stat.size - 1);
@@ -470,49 +480,13 @@ async function scanFolder(folder, onProgress) {
 // FFmpeg-Fallback für Formate, die Chromium nicht nativ abspielt (APE, WMA, DSD, ALAC …)
 // ---------------------------------------------------------------------------
 
-const transcodeCache = new Map();
 function ffmpegPath() {
 	let p = require("ffmpeg-static");
 	if (p && app.isPackaged) p = p.replace("app.asar", "app.asar.unpacked");
 	return p;
 }
 
-function transcode(filePath) {
-	const cached = transcodeCache.get(filePath);
-	if (cached) {
-		// Temp-Datei könnte inzwischen gelöscht worden sein (z. B. Datenträgerbereinigung)
-		return cached.then((out) => {
-			if (fs.existsSync(out)) return out;
-			transcodeCache.delete(filePath);
-			return transcode(filePath);
-		});
-	}
-	const task = new Promise((resolve, reject) => {
-		const dir = path.join(os.tmpdir(), "amll-clone-transcode");
-		fs.mkdirSync(dir, { recursive: true });
-		const out = path.join(
-			dir,
-			`${Buffer.from(filePath).toString("base64url").slice(-80)}.flac`,
-		);
-		if (fs.existsSync(out)) return resolve(out);
-		const proc = spawn(ffmpegPath(), [
-			"-y", "-i", filePath, "-vn", "-map_metadata", "-1", "-c:a", "flac", out,
-		]);
-		let err = "";
-		proc.stderr.on("data", (d) => {
-			err += d.toString();
-			if (err.length > 4000) err = err.slice(-4000);
-		});
-		proc.on("error", reject);
-		proc.on("close", (code) => {
-			if (code === 0) resolve(out);
-			else reject(new Error(`FFmpeg Fehler (${code}): ${err.split("\n").slice(-4).join("\n")}`));
-		});
-	});
-	transcodeCache.set(filePath, task);
-	task.catch(() => transcodeCache.delete(filePath));
-	return task;
-}
+const transcode = createTranscoder({ cacheDir: path.join(os.tmpdir(), "verse-transcode-v2"), ffmpegPath });
 
 // ---------------------------------------------------------------------------
 // Taskleisten-Lyrics
@@ -563,6 +537,8 @@ function openTaskbarWindow() {
 		show: false,
 		webPreferences: {
 			preload: path.join(__dirname, "preload.cjs"),
+			sandbox: true,
+			nodeIntegration: false,
 			contextIsolation: true,
 			backgroundThrottling: false,
 			spellcheck: false,
@@ -570,6 +546,7 @@ function openTaskbarWindow() {
 	});
 	taskbarWindow.setAlwaysOnTop(true, "screen-saver");
 	taskbarWindow.setIgnoreMouseEvents(true, { forward: true });
+	secureWindow(taskbarWindow);
 	taskbarWindow.loadURL(appUrl("/taskbar-lyric"));
 	taskbarWindow.once("ready-to-show", () => taskbarWindow?.showInactive());
 	taskbarWindow.on("closed", () => {
@@ -604,7 +581,8 @@ async function listExtensions() {
 			continue;
 		}
 		const scriptData = await fsp.readFile(path.join(extensionDir(), fileName), "utf8");
-		result.push({ fileName, scriptData });
+		const hash = digest(scriptData);
+		result.push({ fileName, scriptData, hash, trusted: await extensionTrust.approved(fileName, hash) });
 	}
 	return result;
 }
@@ -614,7 +592,26 @@ async function listExtensions() {
 // ---------------------------------------------------------------------------
 
 function registerIpc() {
-	ipcMain.handle("dialog:openFiles", async (_e, options = {}) => {
+	const allowedAuxiliary = {
+		taskbar: new Set(["taskbar:getSettings", "taskbar:state", "taskbar:requestState", "taskbar:openDevTools"]),
+		screenshot: new Set(["screenshot:capture", "screenshot:getMainSize", "dialog:saveFile", "app:getVersion"]),
+	};
+	function authorize(event, channel) {
+		if (!trustedSender(event, { windows: [mainWindow, taskbarWindow, screenshotWindow, ...extensionWindows.values()], distDir: path.join(__dirname, "..", "dist"), devUrl: DEV_URL })) {
+			throw new Error("Nicht vertrauenswürdiger IPC-Absender");
+		}
+		if (event.sender === mainWindow?.webContents) return;
+		if (event.sender === taskbarWindow?.webContents && allowedAuxiliary.taskbar.has(channel)) return;
+		if (event.sender === screenshotWindow?.webContents && allowedAuxiliary.screenshot.has(channel)) return;
+		if ([...extensionWindows.values()].some((w) => w.webContents === event.sender) &&
+			(/^(win:|music:|extwin:)/.test(channel) || ["ext:list", "ext:checkTrust", "app:getVersion", "fs:readText", "fs:readBinary"].includes(channel))) return;
+		throw new Error("Diese Funktion ist in diesem Fenster nicht freigegeben");
+	}
+	const handle = (channel, fn) => ipcMain.handle(channel, (event, ...args) => { authorize(event, channel); return fn(event, ...args); });
+	const on = (channel, fn) => ipcMain.on(channel, (event, ...args) => {
+		try { authorize(event, channel); fn(event, ...args); } catch (e) { console.warn(channel, e.message); }
+	});
+	handle("dialog:openFiles", async (_e, options = {}) => {
 		const res = await dialog.showOpenDialog(mainWindow, {
 			properties: ["openFile", ...(options.multiple === false ? [] : ["multiSelections"])],
 			filters: options.filters,
@@ -622,28 +619,28 @@ function registerIpc() {
 		});
 		return res.canceled ? [] : res.filePaths;
 	});
-	ipcMain.handle("dialog:openFolder", async (_e, title) => {
+	handle("dialog:openFolder", async (_e, title) => {
 		const res = await dialog.showOpenDialog(mainWindow, {
 			properties: ["openDirectory"],
 			title,
 		});
 		return res.canceled ? null : res.filePaths[0];
 	});
-	ipcMain.handle("dialog:saveFile", async (_e, defaultName, data) => {
+	handle("dialog:saveFile", async (_e, defaultName, data) => {
 		const res = await dialog.showSaveDialog(mainWindow, { defaultPath: defaultName });
 		if (res.canceled || !res.filePath) return null;
 		await fsp.writeFile(res.filePath, Buffer.from(data));
 		return res.filePath;
 	});
 
-	ipcMain.handle("fs:readText", (_e, p) => fsp.readFile(p, "utf8"));
-	ipcMain.handle("fs:readBinary", async (_e, p) => new Uint8Array(await fsp.readFile(p)));
-	ipcMain.handle("fs:exists", (_e, p) => fs.existsSync(p));
-	ipcMain.handle("fs:writeBinary", async (_e, p, data) => {
+	handle("fs:readText", (_e, p) => fsp.readFile(p, "utf8"));
+	handle("fs:readBinary", async (_e, p) => new Uint8Array(await fsp.readFile(p)));
+	handle("fs:exists", (_e, p) => fs.existsSync(p));
+	handle("fs:writeBinary", async (_e, p, data) => {
 		await fsp.mkdir(path.dirname(p), { recursive: true });
 		await fsp.writeFile(p, Buffer.from(data));
 	});
-	ipcMain.handle("fs:list", async (_e, dir) => {
+	handle("fs:list", async (_e, dir) => {
 		try {
 			const names = await fsp.readdir(dir);
 			const out = [];
@@ -657,40 +654,40 @@ function registerIpc() {
 			return [];
 		}
 	});
-	ipcMain.handle("fs:remove", (_e, p) => fsp.rm(p, { force: true }));
-	ipcMain.handle("app:getPath", (_e, name) => app.getPath(name));
+	handle("fs:remove", (_e, p) => fsp.rm(p, { force: true }));
+	handle("app:getPath", (_e, name) => app.getPath(name));
 
-	ipcMain.handle("music:readMetadata", (_e, p) => readMetadata(p));
-	ipcMain.handle("music:scanFolder", (e, folder) =>
+	handle("music:readMetadata", (_e, p) => readMetadata(p));
+	handle("music:scanFolder", (e, folder) =>
 		scanFolder(folder, (count) => e.sender.send("music:scanProgress", folder, count)),
 	);
-	ipcMain.handle("music:transcode", (_e, p) => transcode(p));
+	handle("music:transcode", (_e, p) => transcode(p));
 
-	ipcMain.handle("shell:openPath", (_e, p) => shell.openPath(p));
-	ipcMain.handle("shell:showItem", (_e, p) => shell.showItemInFolder(p));
-	ipcMain.handle("shell:openExternal", (_e, url) => {
+	handle("shell:openPath", (_e, p) => shell.openPath(p));
+	handle("shell:showItem", (_e, p) => shell.showItemInFolder(p));
+	handle("shell:openExternal", (_e, url) => {
 		if (/^https?:\/\//.test(url)) return shell.openExternal(url);
 	});
 
-	ipcMain.handle("app:getVersion", () => app.getVersion());
-	ipcMain.handle("app:takeOpenFiles", () => {
+	handle("app:getVersion", () => app.getVersion());
+	handle("app:takeOpenFiles", () => {
 		rendererWantsFiles = true;
 		return pendingOpenFiles.splice(0);
 	});
 
 	// Windows-Integration
-	ipcMain.handle("system:fileAssocStatus", () => system.fileAssociationStatus());
-	ipcMain.handle("system:setFileAssoc", async (_e, enabled, labels) => {
+	handle("system:fileAssocStatus", () => system.fileAssociationStatus());
+	handle("system:setFileAssoc", async (_e, enabled, labels) => {
 		if (enabled) await system.registerFileAssociations(labels);
 		else await system.unregisterFileAssociations();
 		return system.fileAssociationStatus();
 	});
-	ipcMain.handle("system:getAutostart", () => system.getAutostart());
-	ipcMain.handle("system:setAutostart", (_e, opts) => system.setAutostart(opts));
-	ipcMain.handle("system:openDefaultApps", () => shell.openExternal("ms-settings:defaultapps"));
+	handle("system:getAutostart", () => system.getAutostart());
+	handle("system:setAutostart", (_e, opts) => system.setAutostart(opts));
+	handle("system:openDefaultApps", () => shell.openExternal("ms-settings:defaultapps"));
 
 	// Frei belegbare globale Tastenkürzel; liefert die IDs, die nicht registriert werden konnten
-	ipcMain.handle("shortcuts:setGlobal", (_e, list) => {
+	handle("shortcuts:setGlobal", (_e, list) => {
 		globalShortcut.unregisterAll();
 		const failed = [];
 		for (const { id, accel } of list ?? []) {
@@ -703,34 +700,34 @@ function registerIpc() {
 		}
 		return failed;
 	});
-	ipcMain.handle("app:restart", () => {
+	handle("app:restart", () => {
 		app.relaunch();
 		app.exit(0);
 	});
 
-	ipcMain.handle("win:minimize", (e) => BrowserWindow.fromWebContents(e.sender)?.minimize());
-	ipcMain.handle("win:toggleMaximize", (e) => {
+	handle("win:minimize", (e) => BrowserWindow.fromWebContents(e.sender)?.minimize());
+	handle("win:toggleMaximize", (e) => {
 		const w = BrowserWindow.fromWebContents(e.sender);
 		if (!w) return;
 		if (w.isMaximized()) w.unmaximize();
 		else w.maximize();
 	});
-	ipcMain.handle("win:close", (e) => BrowserWindow.fromWebContents(e.sender)?.close());
-	ipcMain.handle("win:isMaximized", (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized());
-	ipcMain.handle("win:setAlwaysOnTop", (_e, enabled) => mainWindow?.setAlwaysOnTop(!!enabled));
-	ipcMain.handle("win:setBackgroundThrottling", (e, enabled) => e.sender.setBackgroundThrottling(!!enabled));
-	ipcMain.handle("win:toggleFullscreen", () => {
+	handle("win:close", (e) => BrowserWindow.fromWebContents(e.sender)?.close());
+	handle("win:isMaximized", (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized());
+	handle("win:setAlwaysOnTop", (_e, enabled) => mainWindow?.setAlwaysOnTop(!!enabled));
+	handle("win:setBackgroundThrottling", (e, enabled) => e.sender.setBackgroundThrottling(!!enabled));
+	handle("win:toggleFullscreen", () => {
 		if (!mainWindow) return false;
 		mainWindow.setFullScreen(!mainWindow.isFullScreen());
 		return mainWindow.isFullScreen();
 	});
-	ipcMain.handle("win:isFullscreen", () => mainWindow?.isFullScreen() ?? false);
-	ipcMain.handle("win:openDevTools", (e) => e.sender.openDevTools({ mode: "detach" }));
-	ipcMain.handle("win:setThemeSource", (_e, source) => {
+	handle("win:isFullscreen", () => mainWindow?.isFullScreen() ?? false);
+	handle("win:openDevTools", (e) => e.sender.openDevTools({ mode: "detach" }));
+	handle("win:setThemeSource", (_e, source) => {
 		nativeTheme.themeSource = source;
 		return nativeTheme.shouldUseDarkColors;
 	});
-	ipcMain.handle("win:shouldUseDark", () => nativeTheme.shouldUseDarkColors);
+	handle("win:shouldUseDark", () => nativeTheme.shouldUseDarkColors);
 	nativeTheme.on("updated", () => {
 		for (const w of BrowserWindow.getAllWindows()) {
 			w.webContents.send("win:themeChanged", nativeTheme.shouldUseDarkColors);
@@ -738,45 +735,46 @@ function registerIpc() {
 	});
 
 	// WS-Protokoll
-	ipcMain.handle("ws:start", (_e, addr) =>
+	handle("ws:start", (_e, addr, token) =>
 		wsServer.start(addr, {
+			token,
 			onPayload: (payload) => send("ws:payload", payload),
 			onConnected: (a) => send("ws:connected", a),
 			onDisconnected: (a) => send("ws:disconnected", a),
 			onError: (msg) => send("ws:error", msg),
 		}),
 	);
-	ipcMain.handle("ws:stop", () => wsServer.stop());
-	ipcMain.handle("ws:broadcast", (_e, payload) => wsServer.broadcast(payload));
-	ipcMain.handle("ws:connections", () => wsServer.connections());
+	handle("ws:stop", () => wsServer.stop());
+	handle("ws:broadcast", (_e, payload) => wsServer.broadcast(payload));
+	handle("ws:connections", () => wsServer.connections());
 
 	// Taskleisten-Lyrics
-	ipcMain.handle("taskbar:setEnabled", (_e, enabled, settings) => {
+	handle("taskbar:setEnabled", (_e, enabled, settings) => {
 		if (settings) taskbarSettings = { ...taskbarSettings, ...settings };
 		if (enabled) openTaskbarWindow();
 		else closeTaskbarWindow();
 	});
-	ipcMain.handle("taskbar:settings", (_e, settings) => {
+	handle("taskbar:settings", (_e, settings) => {
 		taskbarSettings = { ...taskbarSettings, ...settings };
 		if (taskbarWindow && !taskbarWindow.isDestroyed()) {
 			taskbarWindow.setBounds(computeTaskbarBounds());
 			taskbarWindow.webContents.send("taskbar:settings", taskbarSettings, nativeTheme.shouldUseDarkColors);
 		}
 	});
-	ipcMain.handle("taskbar:getSettings", () => ({ ...taskbarSettings, systemDark: nativeTheme.shouldUseDarkColors }));
-	ipcMain.on("taskbar:state", (_e, state) => {
+	handle("taskbar:getSettings", () => ({ ...taskbarSettings, systemDark: nativeTheme.shouldUseDarkColors }));
+	on("taskbar:state", (_e, state) => {
 		if (taskbarWindow && !taskbarWindow.isDestroyed()) {
 			taskbarWindow.webContents.send("taskbar:state", state);
 		}
 	});
-	ipcMain.handle("taskbar:openDevTools", () => taskbarWindow?.webContents.openDevTools({ mode: "detach" }));
-	ipcMain.on("taskbar:requestState", () => send("taskbar:requestState"));
+	handle("taskbar:openDevTools", () => taskbarWindow?.webContents.openDevTools({ mode: "detach" }));
+	on("taskbar:requestState", () => send("taskbar:requestState"));
 	screen.on("display-metrics-changed", () => {
 		if (taskbarWindow && !taskbarWindow.isDestroyed()) taskbarWindow.setBounds(computeTaskbarBounds());
 	});
 
 	// Screenshot-Werkzeug
-	ipcMain.handle("screenshot:openWindow", () => {
+	handle("screenshot:openWindow", () => {
 		if (screenshotWindow && !screenshotWindow.isDestroyed()) {
 			screenshotWindow.focus();
 			return;
@@ -788,21 +786,24 @@ function registerIpc() {
 			autoHideMenuBar: true,
 			webPreferences: {
 				preload: path.join(__dirname, "preload.cjs"),
+				sandbox: true,
+				nodeIntegration: false,
 				contextIsolation: true,
 			},
 		});
-		screenshotWindow.loadURL(appUrl("/screenshot"));
+		secureWindow(screenshotWindow);
+	screenshotWindow.loadURL(appUrl("/screenshot"));
 		screenshotWindow.on("closed", () => {
 			screenshotWindow = null;
 		});
 	});
-	ipcMain.handle("screenshot:getMainSize", () => {
+	handle("screenshot:getMainSize", () => {
 		if (!mainWindow) return { width: 0, height: 0 };
 		const [width, height] = mainWindow.getContentSize();
 		const scale = screen.getDisplayMatching(mainWindow.getBounds()).scaleFactor;
 		return { width: Math.round(width * scale), height: Math.round(height * scale) };
 	});
-	ipcMain.handle("screenshot:capture", async (_e, opts = {}) => {
+	handle("screenshot:capture", async (_e, opts = {}) => {
 		if (!mainWindow) throw new Error("Hauptfenster nicht verfügbar");
 		const oldSize = mainWindow.getContentSize();
 		const wasMax = mainWindow.isMaximized();
@@ -821,24 +822,48 @@ function registerIpc() {
 	});
 
 	// Erweiterungen
-	ipcMain.handle("ext:dir", () => extensionDir());
-	ipcMain.handle("ext:list", () => listExtensions());
-	ipcMain.handle("ext:install", async (_e, files) => {
+	handle("ext:dir", () => extensionDir());
+	handle("ext:list", () => listExtensions());
+	handle("ext:install", async (_e, files) => {
 		await fsp.mkdir(extensionDir(), { recursive: true });
-		for (const f of files) await fsp.copyFile(f, path.join(extensionDir(), path.basename(f)));
+		for (const f of files) {
+			const name = path.basename(f).replace(/\.disabled$/, "");
+			await fsp.copyFile(f, extensionPath(extensionDir(), `${name}.disabled`));
+			await extensionTrust.set(name, null);
+			await fsp.rm(extensionPath(extensionDir(), name), { force: true });
+		}
 	});
-	ipcMain.handle("ext:setEnabled", async (_e, fileName, enabled) => {
-		const from = path.join(extensionDir(), fileName);
+	handle("ext:checkTrust", (_e, fileName, hash) => extensionTrust.check(extensionDir(), fileName, hash));
+	handle("ext:setEnabled", async (_e, fileName, enabled) => {
+		const from = extensionPath(extensionDir(), fileName);
 		const base = fileName.replace(/\.disabled$/, "");
-		const to = path.join(extensionDir(), enabled ? base : `${base}.disabled`);
+		if (enabled) {
+			const hash = digest(await fsp.readFile(from, "utf8"));
+			if (!await extensionTrust.approved(fileName, hash)) {
+				const answer = await dialog.showMessageBox(mainWindow, {
+					type: "warning", title: "Erweiterung freigeben", defaultId: 1, cancelId: 1,
+					buttons: ["Dieser Erweiterung vertrauen", "Abbrechen"],
+					message: `„${base}“ mit weitreichenden Rechten ausführen?`,
+					detail: "Diese Erweiterung läuft in Verse und kann deine Bibliothek verändern sowie Dateien mit deinen Windows-Rechten lesen, schreiben und löschen. Gib sie nur frei, wenn du ihrem Inhalt und ihrer Quelle vertraust. Bei Änderungen am Skript ist eine neue Freigabe nötig.",
+				});
+				if (answer.response !== 0) return false;
+				if (digest(await fsp.readFile(from, "utf8")) !== hash) throw new Error("Die Erweiterung wurde während der Freigabe verändert");
+				await extensionTrust.set(fileName, hash);
+			}
+		} else await extensionTrust.set(fileName, null);
+		const to = extensionPath(extensionDir(), enabled ? base : `${base}.disabled`);
 		if (from !== to) await fsp.rename(from, to);
+		return true;
 	});
-	ipcMain.handle("ext:remove", (_e, fileName) => fsp.rm(path.join(extensionDir(), fileName)));
-	ipcMain.handle("ext:openDir", async () => {
+	handle("ext:remove", async (_e, fileName) => {
+		await fsp.rm(extensionPath(extensionDir(), fileName));
+		await extensionTrust.set(fileName, null);
+	});
+	handle("ext:openDir", async () => {
 		await fsp.mkdir(extensionDir(), { recursive: true });
 		return shell.openPath(extensionDir());
 	});
-	ipcMain.handle("extwin:create", (_e, extId, windowId, options = {}) => {
+	handle("extwin:create", (_e, extId, windowId, options = {}) => {
 		const label = `ext-${extId}-${windowId}`;
 		let win = extensionWindows.get(label);
 		if (win && !win.isDestroyed()) {
@@ -862,17 +887,20 @@ function registerIpc() {
 			autoHideMenuBar: true,
 			webPreferences: {
 				preload: path.join(__dirname, "preload.cjs"),
+				sandbox: true,
+				nodeIntegration: false,
 				contextIsolation: true,
 			},
 		});
-		win.loadURL(
+		secureWindow(win);
+	win.loadURL(
 			appUrl(`/extension-window?ext=${encodeURIComponent(extId)}&win=${encodeURIComponent(windowId)}&label=${encodeURIComponent(label)}`),
 		);
 		extensionWindows.set(label, win);
 		win.on("closed", () => extensionWindows.delete(label));
 		return label;
 	});
-	ipcMain.handle("extwin:op", (_e, label, op, args = []) => {
+	handle("extwin:op", (_e, label, op, args = []) => {
 		const win = extensionWindows.get(label);
 		if (!win || win.isDestroyed()) return false;
 		switch (op) {
@@ -888,16 +916,16 @@ function registerIpc() {
 		}
 		return true;
 	});
-	ipcMain.handle("extwin:list", (_e, prefix) =>
+	handle("extwin:list", (_e, prefix) =>
 		[...extensionWindows.keys()].filter((l) => l.startsWith(prefix)),
 	);
 
 	// Automatische Cover-Suche im Internet
-	ipcMain.handle("cover:find", (_e, query) => coverFinder.findCover(query));
-	ipcMain.handle("cover:url", (_e, query) => coverFinder.findCoverUrl(query));
+	handle("cover:find", (_e, query) => coverFinder.findCover(query));
+	handle("cover:url", (_e, query) => coverFinder.findCoverUrl(query));
 
 	// Handy-Server (iPhone-App über Tailscale / Heimnetz)
-	ipcMain.on("mobile:response", (_e, id, result, error) => {
+	on("mobile:response", (_e, id, result, error) => {
 		const pending = mobileRequests.get(id);
 		if (!pending) return;
 		mobileRequests.delete(id);
@@ -905,11 +933,12 @@ function registerIpc() {
 		if (error) pending.reject(new Error(error));
 		else pending.resolve(result);
 	});
-	ipcMain.handle("mobile:start", async (_e, cfg) => {
+	handle("mobile:start", async (_e, cfg) => {
 		const port = Number(cfg.port) || 47800;
 		await mobileServer.start({
 			port,
-			host: cfg.lan ? "0.0.0.0" : "127.0.0.1",
+			// Kein unverschlüsseltes WLAN: Zugriff von anderen Geräten nur über Tailscale HTTPS.
+			host: "127.0.0.1",
 			token: String(cfg.token || ""),
 			name: os.hostname(),
 			version: app.getVersion(),
@@ -919,13 +948,13 @@ function registerIpc() {
 			ffmpegPath: ffmpegPath(),
 			request: requestFromRenderer,
 			// Die App merkt sich diese Adressen und nimmt zu Hause den direkten Weg
-			lanUrls: () => (cfg.lan ? mobileStatus().lanAddresses.map((a) => `http://${a}:${port}`) : []),
+			lanUrls: () => [],
 			devOrigins: process.env.VERSE_DEV_CORS === "1",
 		});
 		return mobileStatus();
 	});
-	ipcMain.handle("mobile:appInfo", () => iosAppInfo());
-	ipcMain.handle("mobile:importApp", async (_e, filePath) => {
+	handle("mobile:appInfo", () => iosAppInfo());
+	handle("mobile:importApp", async (_e, filePath) => {
 		let file = filePath;
 		if (!file) {
 			const r = await dialog.showOpenDialog(mainWindow, {
@@ -939,32 +968,32 @@ function registerIpc() {
 		}
 		return importIosApp(file);
 	});
-	ipcMain.handle("mobile:stop", () => {
+	handle("mobile:stop", () => {
 		mobileServer.stop();
 		return mobileStatus();
 	});
-	ipcMain.handle("mobile:status", () => mobileStatus());
-	ipcMain.handle("mobile:libraryChanged", () => mobileServer.libraryChanged());
-	ipcMain.handle("mobile:newPin", () => mobileServer.newPin());
-	ipcMain.handle("tailscale:status", (_e, port) => tailscale.status(Number(port) || 47800));
-	ipcMain.handle("tailscale:serve", (_e, port) => tailscale.serve(Number(port) || 47800));
-	ipcMain.handle("tailscale:unserve", () => tailscale.unserve());
+	handle("mobile:status", () => mobileStatus());
+	handle("mobile:libraryChanged", () => mobileServer.libraryChanged());
+	handle("mobile:newPin", () => mobileServer.newPin());
+	handle("tailscale:status", (_e, port) => tailscale.status(Number(port) || 47800));
+	handle("tailscale:serve", (_e, port) => tailscale.serve(Number(port) || 47800));
+	handle("tailscale:unserve", () => tailscale.unserve());
 
 	// Song-Quiz: Vorschauen aus dem Internet
-	ipcMain.handle("quiz:tracks", (_e, source) => quizSource.fetchTracks(source));
+	handle("quiz:tracks", (_e, source) => quizSource.fetchTracks(source));
 
 	// Discord Rich Presence
-	ipcMain.handle("discord:configure", (_e, clientId) =>
+	handle("discord:configure", (_e, clientId) =>
 		discordRpc.configure(clientId, (status) => send("discord:status", status)),
 	);
-	ipcMain.handle("discord:setActivity", (_e, activity) => discordRpc.setActivity(activity));
-	ipcMain.handle("discord:status", () => discordRpc.status());
+	handle("discord:setActivity", (_e, activity) => discordRpc.setActivity(activity));
+	handle("discord:status", () => discordRpc.status());
 
 	// TTML-DB
-	ipcMain.handle("ttmldb:sync", () => ttmlDb.sync(app.getPath("userData")));
-	ipcMain.handle("ttmldb:search", (_e, filters) => ttmlDb.search(app.getPath("userData"), filters));
-	ipcMain.handle("ttmldb:get", (_e, file) => ttmlDb.get(app.getPath("userData"), file));
-	ipcMain.handle("ttmldb:count", () => ttmlDb.count(app.getPath("userData")));
+	handle("ttmldb:sync", () => ttmlDb.sync(app.getPath("userData")));
+	handle("ttmldb:search", (_e, filters) => ttmlDb.search(app.getPath("userData"), filters));
+	handle("ttmldb:get", (_e, file) => ttmlDb.get(app.getPath("userData"), file));
+	handle("ttmldb:count", () => ttmlDb.count(app.getPath("userData")));
 }
 
 app.whenReady().then(() => {

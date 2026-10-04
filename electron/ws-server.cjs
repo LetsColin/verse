@@ -2,6 +2,8 @@
 // Protokoll-Spezifikation: https://github.com/amll-dev/amll-player/tree/main/packages/ws-protocol
 
 const { WebSocketServer } = require("ws");
+const { loopbackHost } = require("./security.cjs");
+const crypto = require("node:crypto");
 
 let server = null;
 let retryTimer = null;
@@ -195,8 +197,21 @@ function start(addr, handlers) {
 	stop();
 	if (!addr) return;
 	const { host, port } = parseAddr(addr);
+	if (!loopbackHost(host) || port < 1 || port > 65535 || !/^[a-f0-9]{48}$/.test(handlers.token || "")) {
+		handlers.onError?.("Der unverschlüsselte WS-Empfänger ist nur lokal erreichbar. Verwende 127.0.0.1:11444.");
+		return;
+	}
 	const tryListen = () => {
-		const wss = new WebSocketServer({ host, port });
+		const wss = new WebSocketServer({ host, port, maxPayload: 8 * 1024 * 1024,
+			verifyClient: ({ req }) => {
+				try {
+					const url = new URL(req.url, "http://localhost");
+					const value = Buffer.from(url.searchParams.get("token") || "");
+					const expected = Buffer.from(handlers.token);
+					return value.length === expected.length && crypto.timingSafeEqual(value, expected);
+				} catch { return false; }
+			},
+		});
 		wss.on("error", (err) => {
 			handlers.onError?.(`WebSocket-Server ${host}:${port} konnte nicht gestartet werden: ${err.message}`);
 			try { wss.close(); } catch {}

@@ -124,6 +124,7 @@ contextBridge.exposeInMainWorld("amll", {
 		getMainSize: invoke("screenshot:getMainSize"),
 	},
 	ext: {
+		checkTrust: invoke("ext:checkTrust"),
 		dir: invoke("ext:dir"),
 		list: invoke("ext:list"),
 		install: invoke("ext:install"),

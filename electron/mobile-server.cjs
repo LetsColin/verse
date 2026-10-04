@@ -11,6 +11,7 @@ const path = require("node:path");
 const zlib = require("node:zlib");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
+const { loopbackHost } = require("./security.cjs");
 
 const MIME = {
 	".html": "text/html; charset=utf-8",
@@ -141,7 +142,7 @@ async function sendFile(req, res, filePath, extraHeaders = {}) {
 		let start = m?.[1] ? Number.parseInt(m[1], 10) : 0;
 		let end = m?.[2] ? Number.parseInt(m[2], 10) : stat.size - 1;
 		if (m && !m[1] && m[2]) {
-			start = stat.size - Number.parseInt(m[2], 10);
+			start = Math.max(0, stat.size - Number.parseInt(m[2], 10));
 			end = stat.size - 1;
 		}
 		end = Math.min(end, stat.size - 1);
@@ -190,7 +191,7 @@ function transcodeForMobile(filePath, kbps) {
 		return out;
 	})();
 	transcodes.set(out, task);
-	task.finally(() => transcodes.delete(out));
+	task.then(() => transcodes.delete(out), () => transcodes.delete(out));
 	return task;
 }
 
@@ -263,7 +264,7 @@ async function handleApi(req, res, url) {
 		if (pinOk) pin = null;
 		res.writeHead(200, {
 			"Content-Type": MIME[".json"],
-			"Set-Cookie": `verse_token=${encodeURIComponent(options.token)}; Path=/; Max-Age=315360000; HttpOnly; SameSite=Strict`,
+			"Set-Cookie": `verse_token=${encodeURIComponent(options.token)}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict${req.headers["x-forwarded-proto"] === "https" ? "; Secure" : ""}`,
 		});
 		// Die native App speichert den Schlüssel selbst (keine Cookies zwischen App und PC)
 		return res.end(JSON.stringify({ ok: true, name: options.name, ...(body.app ? { token: options.token } : {}) }));
@@ -371,7 +372,8 @@ async function handleStatic(req, res, url) {
 	let rel = decodeURIComponent(url.pathname);
 	if (rel === "/" || rel === "/index.html") rel = "/mobile.html";
 	const file = path.normalize(path.join(options.distDir, rel));
-	if (!file.startsWith(path.normalize(options.distDir))) return send(res, 403, "");
+	const relative = path.relative(options.distDir, file);
+	if (relative.startsWith("..") || path.isAbsolute(relative)) return send(res, 403, "");
 	// nur die Handy-App ausliefern, nicht die Desktop-Seite
 	if (rel.endsWith(".html") && rel !== "/mobile.html") return send(res, 404, "");
 	const immutable = rel.startsWith("/assets/");
@@ -478,6 +480,9 @@ ${info ? `<a class="b s" href="/altstore/Verse.ipa">App-Datei direkt laden (.ipa
 }
 
 async function handle(req, res) {
+	res.setHeader("Referrer-Policy", "no-referrer");
+	res.setHeader("X-Content-Type-Options", "nosniff");
+	if (req.headers.origin && !allowedOrigin(req.headers.origin) && req.headers.origin !== publicBase(req)) return send(res, 403, "Origin not allowed");
 	const url = new URL(req.url, "http://verse.local");
 	res.setHeader("X-Content-Type-Options", "nosniff");
 	res.setHeader("Referrer-Policy", "no-referrer");
@@ -508,6 +513,9 @@ async function handle(req, res) {
 // ---------------------------------------------------------------------------
 
 function start(opts) {
+	if (!loopbackHost(opts.host) || !/^[A-Za-z0-9_-]{24,}$/.test(opts.token || "")) {
+		return Promise.reject(new Error("Handy-Zugang benötigt einen sicheren Schlüssel und einen lokalen HTTPS-Proxy"));
+	}
 	stop();
 	options = opts;
 	libraryCache = null;

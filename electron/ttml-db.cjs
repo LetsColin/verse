@@ -5,16 +5,18 @@ const { net } = require("electron");
 const path = require("node:path");
 const fsp = require("node:fs/promises");
 const JSZip = require("jszip");
+const crypto = require("node:crypto");
 
 const MIRROR_BASE = "https://amlldb.bikonoo.com";
-const INCREMENTAL_THRESHOLD = 200;
-const CONCURRENT_WORKERS = 20;
-
 let cachedIndex = null;
+let cachedGeneration = null;
 let syncing = null;
 
 const dbDir = (userData) => path.join(userData, "ttml-db");
 const filesDir = (userData) => path.join(dbDir(userData), "files");
+const currentFilesDir = (userData) => cachedGeneration
+	? path.join(dbDir(userData), "snapshots", cachedGeneration)
+	: filesDir(userData);
 
 function decodeEntities(s) {
 	return s
@@ -83,13 +85,12 @@ async function readJson(p, fallback) {
 }
 
 async function loadIndex(userData) {
-	if (!cachedIndex) cachedIndex = await readJson(path.join(dbDir(userData), "index.json"), []);
+	if (!cachedIndex) {
+		const saved = await readJson(path.join(dbDir(userData), "index.json"), []);
+		cachedIndex = Array.isArray(saved) ? saved : (saved.index ?? []);
+		cachedGeneration = !Array.isArray(saved) && /^[a-f0-9-]+$/.test(saved.generation) ? saved.generation : null;
+	}
 	return cachedIndex;
-}
-
-async function saveIndex(userData, index) {
-	cachedIndex = index;
-	await fsp.writeFile(path.join(dbDir(userData), "index.json"), JSON.stringify(index));
 }
 
 async function fetchOk(url) {
@@ -101,54 +102,41 @@ async function fetchOk(url) {
 async function fullSync(userData) {
 	const res = await fetchOk(`${MIRROR_BASE}/raw-lyrics/raw-lyrics.zip`);
 	const zip = await JSZip.loadAsync(await res.arrayBuffer());
-	await fsp.rm(filesDir(userData), { recursive: true, force: true });
-	await fsp.mkdir(filesDir(userData), { recursive: true });
+	// Eine neue Generation bleibt unsichtbar, bis alle Dateien und der Index fertig sind.
+	// So bleiben bei Netzwerk-/Schreibfehlern die bisherigen Lyrics verfügbar.
+	const generation = crypto.randomUUID();
+	const snapshot = path.join(dbDir(userData), "snapshots", generation);
+	const temporaryIndex = path.join(dbDir(userData), `index-${generation}.json`);
+	await fsp.mkdir(snapshot, { recursive: true });
 	const index = [];
-	for (const entry of Object.values(zip.files)) {
-		if (entry.dir || !entry.name.endsWith(".ttml")) continue;
-		const raw = await entry.async("string");
-		const name = path.basename(entry.name);
-		await fsp.writeFile(path.join(filesDir(userData), name), raw);
-		index.push(extractEntry(name, raw));
-	}
-	if (index.length === 0) return { status: "Empty", count: 0, strategy: "full" };
-	await saveIndex(userData, index);
-	return { status: "Updated", count: index.length, strategy: "full" };
-}
-
-async function incrementalSync(userData, index) {
-	const res = await fetchOk(`${MIRROR_BASE}/metadata/raw-lyrics-index.jsonl`);
-	const text = await res.text();
-	const remote = new Set();
-	for (const line of text.split("\n")) {
-		if (!line.trim()) continue;
-		try {
-			remote.add(JSON.parse(line).rawLyricFile);
-		} catch {}
-	}
-	const local = new Set(index.map((e) => e.file));
-	const toDownload = [...remote].filter((f) => !local.has(f));
-	if (toDownload.length > INCREMENTAL_THRESHOLD) throw new Error("Zu viele neue Dateien");
-	if (toDownload.length === 0) return { status: "Skipped", count: 0, strategy: "incremental" };
-	await fsp.mkdir(filesDir(userData), { recursive: true });
-	const added = [];
-	let cursor = 0;
-	const worker = async () => {
-		while (cursor < toDownload.length) {
-			const name = toDownload[cursor++];
-			try {
-				const raw = await (await fetchOk(`${MIRROR_BASE}/raw-lyrics/${name}`)).text();
-				await fsp.writeFile(path.join(filesDir(userData), name), raw);
-				added.push(extractEntry(name, raw));
-			} catch (e) {
-				console.warn("Download fehlgeschlagen", name, e.message);
-			}
+	const names = new Set();
+	let published = false;
+	try {
+		for (const entry of Object.values(zip.files)) {
+			if (entry.dir || !entry.name.endsWith(".ttml")) continue;
+			const raw = await entry.async("string");
+			const name = path.basename(entry.name);
+			if (names.has(name)) throw new Error(`Doppelter Lyrics-Dateiname: ${name}`);
+			names.add(name);
+			await fsp.writeFile(path.join(snapshot, name), raw);
+			index.push(extractEntry(name, raw));
 		}
-	};
-	await Promise.all(Array.from({ length: CONCURRENT_WORKERS }, worker));
-	if (added.length === 0) return { status: "Empty", count: 0, strategy: "incremental" };
-	await saveIndex(userData, [...index, ...added]);
-	return { status: "Updated", count: added.length, strategy: "incremental" };
+		if (index.length === 0) throw new Error("Die Lyrics-Datenbank ist leer; bisherige Daten bleiben erhalten");
+		await fsp.writeFile(temporaryIndex, JSON.stringify({ generation, index }));
+		await fsp.rename(temporaryIndex, path.join(dbDir(userData), "index.json"));
+		const previous = cachedGeneration;
+		cachedGeneration = generation;
+		cachedIndex = index;
+		published = true;
+		// Nur von uns erzeugte Generationen entfernen; keine Pfade aus dem Download verwenden.
+		if (previous && /^[a-f0-9-]+$/.test(previous)) {
+			await fsp.rm(path.join(dbDir(userData), "snapshots", previous), { recursive: true, force: true }).catch(() => {});
+		}
+		return { status: "Updated", count: index.length, strategy: "full" };
+	} finally {
+		await fsp.rm(temporaryIndex, { force: true }).catch(() => {});
+		if (!published) await fsp.rm(snapshot, { recursive: true, force: true }).catch(() => {});
+	}
 }
 
 async function doSync(userData) {
@@ -157,22 +145,17 @@ async function doSync(userData) {
 	const versionFile = path.join(dbDir(userData), "version.json");
 	const localVersion = await readJson(versionFile, null);
 	const index = await loadIndex(userData);
-	if (localVersion?.commit === remoteVersion.commit && index.length > 0) {
+	if (!remoteVersion || typeof remoteVersion.commit !== "string" || !remoteVersion.commit) throw new Error("Ungültige Lyrics-Version");
+	if (localVersion?.syncFormat === 2 && localVersion.commit === remoteVersion.commit && index.length > 0) {
 		return { status: "Skipped" };
 	}
-	let result;
-	if (index.length === 0) {
-		result = await fullSync(userData);
-	} else {
-		try {
-			result = await incrementalSync(userData, index);
-		} catch (e) {
-			console.warn("Inkrementelle Synchronisation fehlgeschlagen, nutze Vollsync:", e.message);
-			result = await fullSync(userData);
-		}
-	}
+	// Ein Vergleich von Dateinamen erkennt keine Korrekturen bestehender Texte.
+	// Bei neuem Commit deshalb den gesamten Snapshot ersetzen (auch Änderungen/Löschungen).
+	const result = await fullSync(userData);
 	if (result.status === "Updated" || result.status === "Skipped") {
-		await fsp.writeFile(versionFile, JSON.stringify(remoteVersion, null, 2));
+		const temporaryVersion = `${versionFile}.tmp`;
+		await fsp.writeFile(temporaryVersion, JSON.stringify({ ...remoteVersion, syncFormat: 2 }, null, 2));
+		await fsp.rename(temporaryVersion, versionFile);
 	}
 	return result;
 }
@@ -235,7 +218,8 @@ async function search(userData, filters) {
 
 async function get(userData, file) {
 	try {
-		return await fsp.readFile(path.join(filesDir(userData), path.basename(file)), "utf8");
+		await loadIndex(userData);
+		return await fsp.readFile(path.join(currentFilesDir(userData), path.basename(file)), "utf8");
 	} catch {
 		return null;
 	}
