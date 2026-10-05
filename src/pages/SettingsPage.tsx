@@ -92,6 +92,7 @@ import { lyricMaxFpsAtom } from "../utils/frame-limit.ts";
 import { softPauseEnabledAtom, softPauseMsAtom } from "../states/audioSettings.ts";
 import { songOfDayEnabledAtom } from "../utils/song-of-day.ts";
 import { eraInfoAtom, groupVersionsAtom } from "../utils/wrapped.ts";
+import { asImportAtom, asShowSwitchAtom } from "../autosync/state.ts";
 import { quizTileEnabledAtom } from "../utils/quiz.ts";
 import { milestonesEnabledAtom, milestoneToastsAtom } from "../utils/milestones.ts";
 import { MagnifyingGlassIcon } from "@radix-ui/react-icons";
@@ -808,6 +809,25 @@ const PersonalSettings: FC = () => {
 };
 
 // ---------------------------------------------------------------------------
+// Auto-Sync (Wort-für-Wort-Lyrics erzeugen)
+// ---------------------------------------------------------------------------
+
+const AutoSyncSettings: FC = () => (
+	<Group title="Auto-Sync">
+		<SwitchRow
+			label="Umschalter „Verse | Auto-Sync“ oben anzeigen"
+			description="Wechselt oben in der Titelleiste zwischen Verse und Auto-Sync. Auto-Sync läuft im Hintergrund weiter, während du Musik hörst."
+			configAtom={asShowSwitchAtom}
+		/>
+		<SwitchRow
+			label="Fertige Lyrics in Verse übernehmen"
+			description="Ist ein Song in deiner Bibliothek, bekommt er die fertige TTML gleich als Lyrics. Alle weiteren Einstellungen stehen direkt auf der Auto-Sync-Seite."
+			configAtom={asImportAtom}
+		/>
+	</Group>
+);
+
+// ---------------------------------------------------------------------------
 // Versionen & Ären
 // ---------------------------------------------------------------------------
 
@@ -1272,6 +1292,7 @@ type CategoryId =
 	| "lyricPage"
 	| "personal"
 	| "library"
+	| "autosync"
 	| "discord"
 	| "backup"
 	| "extensions"
@@ -1317,6 +1338,7 @@ const CATEGORY_CONTENT: Record<CategoryId, FC> = {
 			<LyricsDbSettings />
 		</>
 	),
+	autosync: AutoSyncSettings,
 	discord: DiscordSettings,
 	backup: BackupSettings,
 	extensions: ExtensionSettings,
@@ -1336,6 +1358,7 @@ function useCategories(): { id: CategoryId; icon: string; label: string }[] {
 		{ id: "lyricPage", icon: "🖼️", label: t("settings.cat.lyricPage", "Lyrics-Seite") },
 		{ id: "personal", icon: "✨", label: t("settings.cat.personal", "Startseite & Rückblick") },
 		{ id: "library", icon: "📚", label: t("settings.cat.library", "Bibliothek") },
+		{ id: "autosync", icon: "✨", label: t("settings.cat.autosync", "Auto-Sync") },
 		{ id: "discord", icon: "💬", label: t("settings.cat.discord", "Discord") },
 		{ id: "backup", icon: "💾", label: t("settings.cat.backup", "Backup") },
 		{ id: "extensions", icon: "🧩", label: t("settings.cat.extensions", "Erweiterungen") },

@@ -2,6 +2,8 @@ import { isLyricPageOpenedAtom } from "@applemusic-like-lyrics/react-full";
 import classNames from "classnames";
 import { useAtomValue } from "jotai";
 import { type FC, useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { asRunAtom, asShowSwitchAtom } from "../autosync/state.ts";
 
 /** Liefert true, wenn die Maus eine Weile nicht bewegt wurde (nur solange `active`) */
 export function useMouseIdle(active: boolean, timeout = 2500) {
@@ -36,6 +38,45 @@ const Icon = ({ d }: { d: string }) => (
 	</svg>
 );
 
+/** Zuletzt besuchte Verse-Seite (zurück vom Auto-Sync) */
+let lastVersePath = "/";
+
+/** Umschalter „Verse | Auto-Sync“ – beide Apps in einem Fenster */
+const AppSwitch: FC = () => {
+	const show = useAtomValue(asShowSwitchAtom);
+	const run = useAtomValue(asRunAtom);
+	const location = useLocation();
+	const navigate = useNavigate();
+	const onAutoSync = location.pathname.startsWith("/autosync");
+	useEffect(() => {
+		if (!onAutoSync) lastVersePath = location.pathname + location.search;
+	}, [onAutoSync, location.pathname, location.search]);
+	if (!show) return null;
+	return (
+		<div className="app-switch" onDoubleClick={(e) => e.stopPropagation()}>
+			<button type="button" className={classNames(!onAutoSync && "active")} onClick={() => onAutoSync && navigate(lastVersePath)}>
+				Verse
+			</button>
+			<button
+				type="button"
+				className={classNames(onAutoSync && "active")}
+				onClick={() => !onAutoSync && navigate("/autosync")}
+				title={run.running ? `${run.status} – ${Math.round(run.allFrac * 100)} %` : "Wort-für-Wort-Lyrics automatisch erzeugen"}
+			>
+				Auto-Sync
+				{run.running &&
+					(onAutoSync ? (
+						<span className="as-dot" />
+					) : (
+						<span className="as-mini-bar">
+							<i style={{ transform: `scaleX(${run.allFrac})` }} />
+						</span>
+					))}
+			</button>
+		</div>
+	);
+};
+
 export const TitleBar: FC<{ title?: string }> = ({ title = "Verse" }) => {
 	const lyricOpened = useAtomValue(isLyricPageOpenedAtom);
 	const idle = useMouseIdle(lyricOpened);
@@ -59,6 +100,7 @@ export const TitleBar: FC<{ title?: string }> = ({ title = "Verse" }) => {
 			onDoubleClick={() => window.amll.win.toggleMaximize()}
 		>
 			<div className="title">{!lyricOpened && title}</div>
+			{!lyricOpened && <AppSwitch />}
 			<button type="button" onClick={() => window.amll.win.minimize()} aria-label="Minimieren">
 				<Icon d="M0 5.5h10" />
 			</button>

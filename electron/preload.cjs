@@ -50,6 +50,15 @@ contextBridge.exposeInMainWorld("amll", {
 		setAutostart: invoke("system:setAutostart"),
 		openDefaultApps: invoke("system:openDefaultApps"),
 	},
+	autosync: {
+		call: invoke("autosync:call"),
+		status: invoke("autosync:status"),
+		ensure: invoke("autosync:ensure"),
+		restart: invoke("autosync:restart"),
+		stop: invoke("autosync:stop"),
+		logDir: invoke("autosync:logDir"),
+		onEvent: on("autosync:event"),
+	},
 	mobile: {
 		start: invoke("mobile:start"),
 		stop: invoke("mobile:stop"),

@@ -33,6 +33,7 @@ const system = require("./system-integration.cjs");
 const quizSource = require("./quiz-source.cjs");
 const mobileServer = require("./mobile-server.cjs");
 const tailscale = require("./tailscale.cjs");
+const autosync = require("./autosync.cjs");
 const { createTranscoder } = require("./transcode.cjs");
 const { trustedSender, extensionPath, mediaFilePath } = require("./security.cjs");
 const { createExtensionTrust, digest } = require("./extension-trust.cjs");
@@ -973,6 +974,19 @@ function registerIpc() {
 		return mobileStatus();
 	});
 	handle("mobile:status", () => mobileStatus());
+
+	// Auto-Sync (Wort-für-Wort-Lyrics erzeugen): Python-Arbeitsprozess autosync/bridge.py
+	autosync.init({
+		dir: app.isPackaged ? path.join(process.resourcesPath, "autosync") : path.join(__dirname, "..", "autosync"),
+		stateDir: path.join(app.getPath("userData"), "autosync"),
+		onEvent: (ev) => send("autosync:event", ev),
+	});
+	handle("autosync:call", (_e, cmd, payload) => autosync.call(String(cmd), payload && typeof payload === "object" ? payload : {}));
+	handle("autosync:status", () => autosync.status());
+	handle("autosync:ensure", () => autosync.ensure().then(() => autosync.status(), () => autosync.status()));
+	handle("autosync:restart", () => autosync.restart().catch(() => autosync.status()));
+	handle("autosync:stop", () => autosync.stop());
+	handle("autosync:logDir", () => path.join(app.getPath("userData"), "autosync", "logs"));
 	handle("mobile:libraryChanged", () => mobileServer.libraryChanged());
 	handle("mobile:newPin", () => mobileServer.newPin());
 	handle("tailscale:status", (_e, port) => tailscale.status(Number(port) || 47800));
@@ -1021,6 +1035,7 @@ app.whenReady().then(() => {
 });
 
 app.on("will-quit", () => {
+	autosync.stop();
 	mobileServer.stop();
 	globalShortcut.unregisterAll();
 	discordRpc.shutdown();

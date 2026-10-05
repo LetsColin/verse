@@ -8,3 +8,4 @@ ios/App/App/config.xml
 ios/DerivedData
 ios/App/build
 *.ipa
+__pycache__/

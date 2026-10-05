@@ -23,6 +23,33 @@ export interface MusicMetadata {
 	quality: AudioQualityInfo;
 }
 
+export interface AutoSyncWorkerStatus {
+	/** stopped = nicht gestartet, starting = startet/richtet ein, ready = bereit, missing = uv fehlt, error = abgestürzt */
+	state: "stopped" | "starting" | "ready" | "missing" | "error";
+	/** gpu = Grafikkarten-Umgebung, uv = normale Umgebung */
+	kind: "gpu" | "uv" | null;
+	python: string | null;
+	error: string | null;
+	gpuEnv?: boolean;
+}
+
+/** Meldungen des Auto-Sync-Prozesses (siehe autosync/bridge.py) */
+export type AutoSyncEvent =
+	| { t: "status"; status: AutoSyncWorkerStatus }
+	| { t: "ready"; python: string; gpuEnv: boolean }
+	| { t: "warm" }
+	| { t: "text"; s: string }
+	| { t: "raw"; s: string }
+	| { t: "prog"; stage: string; frac: number }
+	| { t: "song"; n: number; total: number; name: string; file: string }
+	| { t: "weights"; w: number[] }
+	| { t: "done"; file: string; ttml: string; score: number | null; rows: number; seconds: number }
+	| { t: "out"; dir: string }
+	| { t: "end"; results: [string, string, number, number, number | null][]; total: number; cancelled: boolean }
+	| { t: "gpu_done"; ok: boolean; msg: string }
+	| { t: "models"; loaded: boolean; minutes?: number }
+	| { t: "exit"; error: string | null };
+
 export interface MobileServerStatus {
 	running: boolean;
 	clients: number;
@@ -133,6 +160,16 @@ export interface AmllBridge {
 		getAutostart(): Promise<{ enabled: boolean; minimized: boolean }>;
 		setAutostart(opts: { enabled: boolean; minimized: boolean }): Promise<{ enabled: boolean; minimized: boolean }>;
 		openDefaultApps(): Promise<void>;
+	};
+	/** Auto-Sync: Python-Arbeitsprozess für Wort-für-Wort-Lyrics */
+	autosync: {
+		call<T = unknown>(cmd: string, payload?: Record<string, unknown>): Promise<T>;
+		status(): Promise<AutoSyncWorkerStatus>;
+		ensure(): Promise<AutoSyncWorkerStatus>;
+		restart(): Promise<AutoSyncWorkerStatus>;
+		stop(): Promise<void>;
+		logDir(): Promise<string>;
+		onEvent(cb: (ev: AutoSyncEvent) => void): Unlisten;
 	};
 	mobile: {
 		start(cfg: { port: number; lan: boolean; token: string }): Promise<MobileServerStatus>;

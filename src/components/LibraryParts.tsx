@@ -12,6 +12,7 @@ import {
 } from "@radix-ui/themes";
 import classNames from "classnames";
 import { EraChip } from "./SongInfoTools.tsx";
+import { addLibrarySongs } from "../autosync/state.ts";
 import { useLiveQuery } from "dexie-react-hooks";
 import { type CSSProperties, type FC, type PropsWithChildren, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -341,6 +342,14 @@ export const SongRow: FC<{
 						{t("page.playlist.music.dropdown.addToQueue", "Zur Warteschlange hinzufügen")}
 					</DropdownMenu.Item>
 					<DropdownMenu.Separator />
+					<DropdownMenu.Item
+						onClick={() => {
+							addLibrarySongs([song]);
+							navigate("/autosync");
+						}}
+					>
+						{t("page.playlist.music.dropdown.autosync", "Mit Auto-Sync synchronisieren")}
+					</DropdownMenu.Item>
 					<DropdownMenu.Item onClick={() => navigate(`/song/${song.id}`)}>
 						{t("page.playlist.music.dropdown.editMusicOverrideData", "Song-Überschreibungsdaten bearbeiten")}
 					</DropdownMenu.Item>

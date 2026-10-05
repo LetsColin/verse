@@ -12,6 +12,7 @@ import { Spotlight } from "./components/Spotlight.tsx";
 import { DiscordPresence } from "./contexts/DiscordPresence.tsx";
 import { PlayTracker } from "./contexts/PlayTracker.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
+import { initAutoSync } from "./autosync/state.ts";
 import { syncTTMLDB } from "./components/TTMLImportDialog.tsx";
 import { LocalMusicContext } from "./contexts/LocalMusicContext.tsx";
 import {
@@ -64,6 +65,7 @@ const StatsPage = lazy(() => import("./pages/StatsPage.tsx"));
 const QuizPage = lazy(() => import("./pages/QuizPage.tsx"));
 const SmartPlaylistPage = lazy(() => import("./pages/SmartPlaylistPage.tsx"));
 const ArtistPage = lazy(() => import("./pages/CollectionPage.tsx").then((m) => ({ default: m.ArtistPage })));
+const AutoSyncPage = lazy(() => import("./pages/AutoSyncPage.tsx"));
 const AlbumPage = lazy(() => import("./pages/CollectionPage.tsx").then((m) => ({ default: m.AlbumPage })));
 const EraPage = lazy(() => import("./pages/CollectionPage.tsx").then((m) => ({ default: m.EraPage })));
 const WSRecvPage = lazy(() => import("./pages/WSPages.tsx").then((m) => ({ default: m.WSRecvPage })));
@@ -125,8 +127,10 @@ const DropZone: FC = () => {
 	const [dragging, setDragging] = useState(false);
 	useEffect(() => {
 		let depth = 0;
+		// Auf der Auto-Sync-Seite landen abgelegte Dateien in deren Liste (die Seite kümmert sich selbst darum)
+		const onAutoSync = () => window.location.hash.startsWith("#/autosync");
 		const onEnter = (e: DragEvent) => {
-			if (!e.dataTransfer?.types.includes("Files")) return;
+			if (!e.dataTransfer?.types.includes("Files") || onAutoSync()) return;
 			depth++;
 			setDragging(true);
 		};
@@ -139,6 +143,7 @@ const DropZone: FC = () => {
 			e.preventDefault();
 			depth = 0;
 			setDragging(false);
+			if (onAutoSync()) return;
 			const paths = [...(e.dataTransfer?.files ?? [])].map((f) => window.amll.getPathForFile(f)).filter(Boolean);
 			await openPaths(paths, store, t);
 		};
@@ -243,6 +248,7 @@ const AutoCoverContext: FC = () => {
 };
 
 const RootLayout: FC = () => {
+	useEffect(() => initAutoSync(), []);
 	const lyricOpened = useAtomValue(isLyricPageOpenedAtom);
 	const mode = useAtomValue(musicContextModeAtom);
 	const showStats = useAtomValue(showStatJSFrameAtom);
@@ -324,6 +330,7 @@ const router = createHashRouter([
 			{ path: "artist/:name", element: <ArtistPage />, errorElement: <ErrorPage /> },
 			{ path: "album/:name", element: <AlbumPage />, errorElement: <ErrorPage /> },
 			{ path: "era/:name", element: <EraPage />, errorElement: <ErrorPage /> },
+			{ path: "autosync", element: <AutoSyncPage />, errorElement: <ErrorPage /> },
 			{ path: "amll-dev", element: <AmllDevPage />, errorElement: <ErrorPage /> },
 			{ path: "ws/recv", element: <WSRecvPage />, errorElement: <ErrorPage /> },
 			{ path: "ws/send", element: <WSSendPage />, errorElement: <ErrorPage /> },
