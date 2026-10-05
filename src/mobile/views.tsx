@@ -19,6 +19,7 @@ import {
 	syncDownloads,
 } from "./downloads.ts";
 import {
+	autoSyncEnabledAtom,
 	crossfadeAtom,
 	eqAtom,
 	eraInfoAtom,
@@ -36,6 +37,7 @@ import {
 	swipeGesturesAtom,
 	userNameAtom,
 } from "./features.ts";
+import { asBusyAtom } from "./autosync.ts";
 import { haptic } from "./haptics.ts";
 import { isRealApp, nativeMode } from "./native.ts";
 import { navigate, type SmartId, type View } from "./nav.ts";
@@ -769,6 +771,8 @@ export const SettingsView: FC = () => {
 	const [smooth, setSmooth] = useAtom(smoothAnimationsAtom);
 	const [crossfade, setCrossfade] = useAtom(crossfadeAtom);
 	const eq = useAtomValue(eqAtom);
+	const autoSyncOn = useAtomValue(autoSyncEnabledAtom);
+	const asBusy = useAtomValue(asBusyAtom);
 	const active = useAtomValue(activeServerAtom);
 	const appBuild = useAtomValue(appBuildAtom);
 	const pcBuild = useAtomValue(pcAppBuildAtom);
@@ -893,6 +897,20 @@ export const SettingsView: FC = () => {
 				{isRealApp && <SwitchRow atom={liveActivityLyricsAtom} icon="mic" color="red" label="Lyrics in der Live-Aktivität" sub="Aktuelle Zeile mitlesen" />}
 				{isRealApp && (
 					<SwitchRow atom={liveActivityLevelsAtom} icon="wave" color="pink" label="Pegel in der Live-Aktivität" sub="Balken bewegen sich zur Musik" />
+				)}
+			</Group>
+
+			<Group title="Auto-Sync" footer="Lyrics Wort für Wort direkt auf dem iPhone erzeugen – mit der Spracherkennung auf dem Apple-Chip.">
+				<SwitchRow atom={autoSyncEnabledAtom} icon="sparkles" color="purple" label="Auto-Sync" sub="Im Song-Menü: „Lyrics erzeugen“" />
+				{autoSyncOn && (
+					<Row
+						icon="mic"
+						color="pink"
+						label="Auto-Sync öffnen"
+						sub={asBusy ? "Läuft gerade …" : "Songs ohne Lyrics, Einstellungen"}
+						onClick={() => navigate({ kind: "autosync" })}
+						chevron
+					/>
 				)}
 			</Group>
 

@@ -84,6 +84,8 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setLiveActivity", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setLyrics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "takeCommands", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "autoSyncAnalyze", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "autoSyncCancel", returnType: CAPPluginReturnPromise),
     ]
 
     /// Zwei Player für Überblendungen; `player` ist immer der gerade aktive
@@ -1065,6 +1067,40 @@ public class VerseNativePlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve([:])
             }
         }
+    }
+
+    // MARK: Auto-Sync (VerseAutoSync.swift)
+
+    @objc func autoSyncAnalyze(_ call: CAPPluginCall) {
+        guard let rel = call.getString("path"), let url = file(rel), FileManager.default.fileExists(atPath: url.path) else {
+            call.reject("Songdatei nicht gefunden")
+            return
+        }
+        let lang = call.getString("lang") ?? "en-US"
+        let hints = call.getArray("hints")?.compactMap { $0 as? String } ?? []
+        let onDeviceOnly = call.getBool("onDeviceOnly") ?? true
+        let useSpeech = call.getBool("speech") ?? true
+        Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let r = try await VerseAutoSync.shared.analyze(url: url, lang: lang, hints: hints, onDeviceOnly: onDeviceOnly, useSpeech: useSpeech) { phase, frac in
+                    DispatchQueue.main.async { self?.notifyListeners("autoSync", data: ["phase": phase, "frac": frac]) }
+                }
+                let words: JSArray = r.words.map { ["t": $0.text, "s": $0.start, "d": $0.duration, "c": $0.confidence] as JSObject }
+                var out: JSObject = [
+                    "duration": r.duration, "rate": r.envRate, "env": r.env, "words": words,
+                    "engine": r.engine, "chunks": r.chunks, "seconds": r.seconds,
+                ]
+                if let e = r.speechError { out["speechError"] = e }
+                call.resolve(out)
+            } catch {
+                call.reject((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            }
+        }
+    }
+
+    @objc func autoSyncCancel(_ call: CAPPluginCall) {
+        VerseAutoSync.shared.cancel()
+        call.resolve()
     }
 
     @objc func usage(_ call: CAPPluginCall) {

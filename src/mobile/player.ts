@@ -31,7 +31,7 @@ import { requestFrame } from "../utils/frame-limit.ts";
 import { parseLyric } from "../utils/lyric.ts";
 import { api, coverUrl, remoteCoverUrl, streamExt, streamUrl } from "./api.ts";
 import { downloadedAtom, localCoverPath, localSongs } from "./downloads.ts";
-import { lyricsGet, lyricsPut, type StoredLyrics } from "./mdb.ts";
+import { autoLyricsGet, lyricsGet, lyricsPut, type StoredLyrics } from "./mdb.ts";
 import { type AudioRoute, type NativeQueueItem, type NativeState, nativeMode, VerseNative } from "./native.ts";
 import { connectionAtom, type MSong, mobileStore, recordPlay, songMapAtom, streamQualityAtom } from "./store.ts";
 import { crossfadeAtom, eqAtom, liveActivityEnabledAtom, liveActivityLevelsAtom, liveActivityLyricsAtom } from "./features.ts";
@@ -222,18 +222,30 @@ abstract class BasePlayer {
 		store.set(musicCoverAtom, coverUrl(song, 600));
 	}
 
+	/** Lyrics des laufenden Songs neu laden (z. B. nachdem Auto-Sync sie erzeugt hat) */
+	refreshLyrics(songId: string) {
+		const song = store.get(currentSongAtom);
+		if (song?.id === songId) this.loadLyrics({ ...song, lyric: true });
+	}
+
 	private async loadLyrics(song: MSong) {
-		if (!song.lyric) return;
+		// mit Auto-Sync auf dem iPhone erzeugt
+		const auto = await autoLyricsGet(song.id);
+		if (!song.lyric && !auto) return;
 		let data: StoredLyrics | undefined;
-		try {
-			if (store.get(connectionAtom) === "offline") throw new Error("offline");
-			const res = await api<Omit<StoredLyrics, "id">>(`/api/lyrics/${song.id}`, {}, 8000);
-			data = { id: song.id, ...res };
-			lyricsPut(data);
-		} catch {
-			data = await lyricsGet(song.id);
+		if (song.lyric) {
+			try {
+				if (store.get(connectionAtom) === "offline") throw new Error("offline");
+				const res = await api<Omit<StoredLyrics, "id">>(`/api/lyrics/${song.id}`, {}, 8000);
+				data = { id: song.id, ...res };
+				lyricsPut(data);
+			} catch {
+				data = await lyricsGet(song.id);
+			}
 		}
-		if (!data || store.get(musicIdAtom) !== song.id) return;
+		// Auto-Sync-Lyrics vom iPhone, solange der PC keine Wort-für-Wort-Lyrics (TTML) hat
+		if (auto?.lyric && (!data?.lyric || data.lyricFormat !== "ttml")) data = auto;
+		if (!data?.lyric || store.get(musicIdAtom) !== song.id) return;
 		const parsed = parseLyric(data.lyric, data.lyricFormat, data.translatedLrc, data.romanLrc);
 		store.set(musicLyricLinesAtom, parsed.lyricLines);
 		store.set(hideLyricViewAtom, parsed.lyricLines.length === 0);

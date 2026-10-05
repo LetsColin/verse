@@ -26,8 +26,19 @@ xcrun simctl install "$DEV" out/sim/Verse.app || { echo "::error::Installation i
 
 shot() { xcrun simctl io "$DEV" screenshot "$OUT/$1.png" > /dev/null 2>&1; }
 
+# Spracherkennung für Auto-Sync erlauben: „simctl privacy“ kennt sie nicht → direkt in die Rechte-Datenbank des Simulators
+TCC="$HOME/Library/Developer/CoreSimulator/Devices/$DEV/data/Library/TCC/TCC.db"
+if [ -f "$TCC" ]; then
+	sqlite3 "$TCC" ".schema access" > "$OUT/tcc-schema.txt" 2>&1 || true
+	if sqlite3 "$TCC" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('kTCCServiceSpeechRecognition', 'de.colin.verse', 0, 2, 2, 1, 0);"; then
+		echo "Spracherkennung im Simulator erlaubt"
+	else
+		echo "Spracherkennung konnte nicht erlaubt werden"
+	fi
+fi
+
 xcrun simctl launch --console "$DEV" de.colin.verse -VerseCIServer http://127.0.0.1:47811 -VerseCIToken ci-test-token-0123456789-abcdefghij > "$OUT/app-1.log" 2>&1 &
-for i in $(seq -w 1 16); do
+for i in $(seq -w 1 50); do
 	sleep 5
 	shot "1-ablauf-$i"
 	grep -q "\[CI .*\] Fertig\|FEHLER" "$OUT/server.log" && break

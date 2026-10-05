@@ -16,7 +16,7 @@ export interface StoredLyrics {
 	translatedLrc: string;
 	romanLrc: string;
 }
-export type PendingKind = "favorite" | "plays" | "playlistAdd" | "playlistRemove" | "playlistCreate";
+export type PendingKind = "favorite" | "plays" | "playlistAdd" | "playlistRemove" | "playlistCreate" | "lyrics";
 export interface Pending {
 	id: number;
 	kind: PendingKind;
@@ -43,6 +43,13 @@ export const lyricsGet = (id: string): Promise<StoredLyrics | undefined> =>
 	nativeMode ? readJson<StoredLyrics>(`lyrics/${safe(id)}.json`) : mdb.lyrics.get(id);
 
 export const lyricsPut = (data: StoredLyrics) => (nativeMode ? writeJson(`lyrics/${safe(data.id)}.json`, data) : mdb.lyrics.put(data));
+
+/** Auf dem iPhone mit Auto-Sync erzeugte Lyrics (getrennt vom Zwischenspeicher der PC-Lyrics, damit sie nicht überschrieben werden) */
+export const autoLyricsGet = (id: string): Promise<StoredLyrics | undefined> =>
+	nativeMode ? readJson<StoredLyrics>(`autosync/lyrics/${safe(id)}.json`) : kvGet<StoredLyrics>(`autosync.${id}`);
+
+export const autoLyricsPut = (data: StoredLyrics) =>
+	nativeMode ? writeJson(`autosync/lyrics/${safe(data.id)}.json`, data) : kvSet(`autosync.${data.id}`, data);
 
 // ---------------------------------------------------------------------------
 // Warteschlange für Änderungen, solange der PC nicht erreichbar ist

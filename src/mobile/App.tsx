@@ -31,6 +31,8 @@ import {
 import { heroTopAtom, useDarkMode } from "./ui.tsx";
 import { DownloadsView, HomeView, PairView, SearchView, SettingsView, SongListView, WelcomeName } from "./views.tsx";
 import { EqualizerView, QuizView, RecapView } from "./views2.tsx";
+import { AutoSyncView } from "./views3.tsx";
+import { loadAutoSyncState } from "./autosync.ts";
 
 /** Hinweise gleiten wie iOS-Mitteilungen von oben herein */
 const iosBanner = cssTransition({ enter: "m-toast-in", exit: "m-toast-out", collapseDuration: 260 });
@@ -49,6 +51,7 @@ async function bootNative() {
 	await loadNativeServer();
 	await loadCachedLibrary();
 	await refreshDownloaded().catch(() => {});
+	loadAutoSyncState();
 	await player.restore();
 	initCommands();
 	await initNativeConnection();
@@ -71,6 +74,7 @@ async function boot() {
 		} catch {}
 	}
 	await loadLibrary();
+	loadAutoSyncState();
 	await player.restore();
 	refreshDownloaded();
 	if (mobileStore.get(connectionAtom) !== "unpaired") connectEvents();
@@ -193,5 +197,6 @@ function renderView(view: View) {
 	if (view.kind === "recap") return <RecapView />;
 	if (view.kind === "quiz") return <QuizView />;
 	if (view.kind === "equalizer") return <EqualizerView />;
+	if (view.kind === "autosync") return <AutoSyncView />;
 	return <SongListView view={view} />;
 }

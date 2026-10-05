@@ -92,7 +92,7 @@ import { lyricMaxFpsAtom } from "../utils/frame-limit.ts";
 import { softPauseEnabledAtom, softPauseMsAtom } from "../states/audioSettings.ts";
 import { songOfDayEnabledAtom } from "../utils/song-of-day.ts";
 import { eraInfoAtom, groupVersionsAtom } from "../utils/wrapped.ts";
-import { asImportAtom, asShowSwitchAtom } from "../autosync/state.ts";
+import { asImportAtom, asPhoneImportAtom, asShowSwitchAtom } from "../autosync/state.ts";
 import { quizTileEnabledAtom } from "../utils/quiz.ts";
 import { milestonesEnabledAtom, milestoneToastsAtom } from "../utils/milestones.ts";
 import { MagnifyingGlassIcon } from "@radix-ui/react-icons";
@@ -823,6 +823,11 @@ const AutoSyncSettings: FC = () => (
 			label="Fertige Lyrics in Verse übernehmen"
 			description="Ist ein Song in deiner Bibliothek, bekommt er die fertige TTML gleich als Lyrics. Alle weiteren Einstellungen stehen direkt auf der Auto-Sync-Seite."
 			configAtom={asImportAtom}
+		/>
+		<SwitchRow
+			label="Lyrics vom iPhone übernehmen"
+			description="Die iPhone-App kann mit Auto-Sync selbst Lyrics erzeugen (Spracherkennung auf dem Apple-Chip). Ist das an, landen sie auch hier beim Song."
+			configAtom={asPhoneImportAtom}
 		/>
 	</Group>
 );

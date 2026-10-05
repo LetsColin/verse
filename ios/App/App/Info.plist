@@ -88,6 +88,8 @@
 	</dict>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Damit du deinen Rückblick als Bild in deinen Fotos sichern kannst.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Für Auto-Sync: Verse hört den Gesang eines Songs ab, um die Lyrics Wort für Wort zu synchronisieren. Das passiert auf deinem iPhone.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Verse verbindet sich mit deinem PC, um deine Musik abzuspielen.</string>
 	<key>NSSupportsLiveActivities</key>

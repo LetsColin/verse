@@ -19,7 +19,8 @@ import { coverUrl } from "./api.ts";
 import { downloadedAtom } from "./downloads.ts";
 import { ERA_SUGGESTIONS, eraHue, eraShort, formatDate, infoLine, normalizeDate, toInput } from "../utils/eras-core.ts";
 import { type VersionRow, versionLabel } from "../utils/versions-core.ts";
-import { eraInfoAtom, immersiveCoverAtom, lyricsCoverBgAtom, swipeGesturesAtom } from "./features.ts";
+import { asDoneIdsAtom, queueAutoSync } from "./autosync.ts";
+import { autoSyncEnabledAtom, eraInfoAtom, immersiveCoverAtom, lyricsCoverBgAtom, swipeGesturesAtom } from "./features.ts";
 import { haptic } from "./haptics.ts";
 import { Icon } from "./icons.tsx";
 import { navigate } from "./nav.ts";
@@ -399,6 +400,8 @@ export const SongMenu: FC = () => {
 	const setAddTarget = useSetAtom(addTargetAtom);
 	const setInfoTarget = useSetAtom(infoTargetAtom);
 	const eraOn = useAtomValue(eraInfoAtom);
+	const autoSyncOn = useAtomValue(autoSyncEnabledAtom);
+	const asDone = useAtomValue(asDoneIdsAtom);
 	const setLyric = useSetAtom(isLyricPageOpenedAtom);
 	const lib = useAtomValue(libraryAtom);
 	const live = song ? (lib?.songs.find((s) => s.id === song.id) ?? song) : null;
@@ -480,6 +483,19 @@ export const SongMenu: FC = () => {
 							{eraOn && (
 								<MenuItem icon="timer" onClick={act(() => setInfoTarget(live))}>
 									Ära & Leak-Infos bearbeiten
+								</MenuItem>
+							)}
+							{autoSyncOn && (
+								<MenuItem
+									icon="sparkles"
+									onClick={act(() => {
+										if ((live.lyric || asDone.has(live.id)) && !confirm(`„${live.name}“ hat schon Lyrics. Mit Auto-Sync neu erzeugen und ersetzen?`)) return;
+										queueAutoSync([live]);
+										setLyric(false);
+										navigate({ kind: "autosync" });
+									})}
+								>
+									Lyrics erzeugen (Auto-Sync)
 								</MenuItem>
 							)}
 							{playlistId !== null && (

@@ -1,5 +1,8 @@
 import { isLyricPageOpenedAtom } from "@applemusic-like-lyrics/react-full";
 import { currentServer } from "./api.ts";
+import { asJobsAtom, queueAutoSync } from "./autosync.ts";
+import { autoSyncPrefsAtom } from "./features.ts";
+import { autoLyricsGet } from "./mdb.ts";
 import { handleOpenUrl } from "./connection.ts";
 import { downloadedAtom, setPlaylistOffline } from "./downloads.ts";
 import { VerseNative } from "./native.ts";
@@ -97,6 +100,26 @@ export async function runCiTest(server: string, token: string) {
 		log(`Pause: playing=${s.playing}`);
 		const plays = await VerseNative.takePlayLog();
 		log(`Hörprotokoll: ${JSON.stringify(plays.entries)}`);
+
+		// Auto-Sync auf dem iPhone: Testsong (Sprachausgabe von macOS) mit bekanntem Text → Wort-für-Wort-Lyrics
+		const target = lib.songs[1];
+		store.set(autoSyncPrefsAtom, { lang: "de-DE", onDeviceOnly: false, online: false, sendToPc: true });
+		queueAutoSync([target], {
+			lyricsText: [
+				"Hallo, das ist ein Test von Verse auf dem iPhone.",
+				"Eins, zwei, drei, vier, fünf, sechs, sieben, acht, neun, zehn.",
+				"Die Musik läuft weiter, auch im Hintergrund.",
+			].join("\n"),
+		});
+		const finished = () => store.get(asJobsAtom).find((j) => j.song.id === target.id && (j.status === "done" || j.status === "error"));
+		await until("Auto-Sync", () => !!finished(), 170000);
+		const job = finished();
+		log(`Auto-Sync: ${job?.status} qualität=${job?.quality} modus=${job?.mode} | ${job?.note ?? ""}${job?.error ?? ""}`);
+		const made = await autoLyricsGet(target.id);
+		const spans = (made?.lyric.match(/<span begin/g) ?? []).length;
+		log(`Auto-Sync-Lyrics: ${spans} Wörter, ${made?.lyric.length ?? 0} Zeichen`);
+		if (job?.status !== "done" || spans < 20) log("FEHLER: Auto-Sync hat keine Lyrics erzeugt");
+		else if (job.mode !== "speech") log("Hinweis: Spracherkennung im Simulator nicht verfügbar – nur geschätzte Zeiten (auf dem iPhone läuft sie auf dem Apple-Chip)");
 		log("Fertig");
 	} catch (e) {
 		log(`FEHLER: ${(e as Error)?.stack ?? e}`);

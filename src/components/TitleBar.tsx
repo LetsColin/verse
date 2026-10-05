@@ -4,6 +4,7 @@ import { useAtomValue } from "jotai";
 import { type FC, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { asRunAtom, asShowSwitchAtom } from "../autosync/state.ts";
+import "./app-switch.css";
 
 /** Liefert true, wenn die Maus eine Weile nicht bewegt wurde (nur solange `active`) */
 export function useMouseIdle(active: boolean, timeout = 2500) {

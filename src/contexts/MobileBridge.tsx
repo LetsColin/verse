@@ -13,6 +13,8 @@ import { loadPool, type QuizSetup } from "../utils/quiz.ts";
 import { pickSongOfDay, reasonOf, todayKey } from "../utils/song-of-day.ts";
 import { computeStats } from "../utils/stats.ts";
 import { normalizeDate } from "../utils/eras-core.ts";
+import { parseLyric } from "../utils/lyric.ts";
+import { asPhoneImportAtom } from "../autosync/state.ts";
 import { computeWrapped, wrappedRange } from "../utils/wrapped.ts";
 
 const opts = { getOnInit: true } as const;
@@ -169,6 +171,17 @@ const handlers: Record<string, Handler> = {
 		for (const id of ids) await db.songs.update(id, patch);
 		if (ids.length) queueManager.refreshSongs();
 		return { ok: true, updated: ids.length };
+	},
+	/** Lyrics, die die iPhone-App mit Auto-Sync erzeugt hat (TTML) */
+	async saveLyrics({ songId, ttml }) {
+		if (!appStore.get(asPhoneImportAtom)) return { ok: false, reason: "off" };
+		const id = String(songId ?? "");
+		const text = String(ttml ?? "");
+		if (!id || text.length > 1_500_000 || !(await db.songs.get(id))) return { ok: false, reason: "song" };
+		if (!parseLyric(text, "ttml", "", "").lyricLines.length) return { ok: false, reason: "invalid" };
+		await db.songs.update(id, { lyric: text, lyricFormat: "ttml" });
+		queueManager.refreshSongs();
+		return { ok: true };
 	},
 	async milestones() {
 		return computeMilestones();

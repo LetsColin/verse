@@ -161,6 +161,7 @@ const ENDPOINT: Record<PendingKind, string> = {
 	playlistAdd: "/api/playlist/add",
 	playlistRemove: "/api/playlist/remove",
 	playlistCreate: "/api/playlist/create",
+	lyrics: "/api/call/saveLyrics",
 };
 
 async function updatePendingCount() {
@@ -242,6 +243,11 @@ export function removeFromPlaylist(playlistId: number, songId: string) {
 export function createPlaylist(name: string, songIds: string[]) {
 	queueChange("playlistCreate", { name, songIds });
 	toast.success(`Playlist „${name}“ wird angelegt`, { autoClose: 1500 });
+}
+
+/** Song hat jetzt Lyrics (z. B. von Auto-Sync auf dem iPhone) */
+export function markLyrics(songId: string) {
+	patchLibrary((lib) => ({ ...lib, songs: lib.songs.map((s) => (s.id === songId ? { ...s, lyric: true } : s)) }));
 }
 
 /** Ära & Leak-Infos am PC speichern (nur mit Verbindung) und gleich hier anzeigen */

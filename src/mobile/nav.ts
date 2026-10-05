@@ -12,7 +12,8 @@ export type View =
 	| { kind: "era"; name: string }
 	| { kind: "recap" }
 	| { kind: "quiz" }
-	| { kind: "equalizer" };
+	| { kind: "equalizer" }
+	| { kind: "autosync" };
 
 export const tabAtom = atom<Tab>("home");
 /** Unterseiten je Tab (zurück = letzte entfernen) */

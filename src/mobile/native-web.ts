@@ -297,4 +297,59 @@ export class VerseNativeWeb extends WebPlugin {
 		const est = await navigator.storage.estimate();
 		return { used: est.usage ?? 0, free: (est.quota ?? 0) - (est.usage ?? 0) };
 	}
+
+	// --- Auto-Sync: im Browser ohne Spracherkennung (nur Lautstärkeverlauf wie VerseAutoSync.swift) ----
+
+	private asCancelled = false;
+
+	async autoSyncAnalyze(o: { path: string; speech?: boolean }) {
+		this.asCancelled = false;
+		const t0 = performance.now();
+		this.notifyListeners("autoSync", { phase: "load", frac: 0 });
+		const file = await (await fileHandle(o.path, false)).getFile();
+		const ctx = new OfflineAudioContext(1, 16000, 16000);
+		const audio = await ctx.decodeAudioData(await file.arrayBuffer());
+		if (this.asCancelled) throw new Error("Abgebrochen");
+		// 16 kHz mono mit demselben Bandpass wie in der App
+		const render = new OfflineAudioContext(1, Math.ceil(audio.duration * 16000), 16000);
+		const src = render.createBufferSource();
+		src.buffer = audio;
+		const hp = render.createBiquadFilter();
+		hp.type = "highpass";
+		hp.frequency.value = 150;
+		const lp = render.createBiquadFilter();
+		lp.type = "lowpass";
+		lp.frequency.value = 3800;
+		src.connect(hp).connect(lp).connect(render.destination);
+		src.start();
+		const x = (await render.startRendering()).getChannelData(0);
+		this.notifyListeners("autoSync", { phase: "load", frac: 1 });
+		const hop = 320;
+		const db = new Float32Array(Math.floor(x.length / hop));
+		for (let f = 0; f < db.length; f++) {
+			let s = 0;
+			for (let i = f * hop; i < (f + 1) * hop; i++) s += x[i] * x[i];
+			db[f] = 20 * Math.log10(Math.sqrt(s / hop) + 1e-6);
+		}
+		const sorted = Array.from(db).sort((a, b) => a - b);
+		const lo = sorted[Math.floor(sorted.length * 0.05)] ?? 0;
+		const hi = Math.max(sorted[Math.floor(sorted.length * 0.95)] ?? 1, lo + 1);
+		const bytes = Uint8Array.from(db, (v) => Math.round(Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 255));
+		let bin = "";
+		for (const b of bytes) bin += String.fromCharCode(b);
+		return {
+			duration: audio.duration,
+			rate: 50,
+			env: btoa(bin),
+			words: [],
+			engine: "none",
+			chunks: 0,
+			seconds: (performance.now() - t0) / 1000,
+			...(o.speech === false ? {} : { speechError: "Spracherkennung gibt es nur in der iPhone-App" }),
+		};
+	}
+
+	async autoSyncCancel() {
+		this.asCancelled = true;
+	}
 }

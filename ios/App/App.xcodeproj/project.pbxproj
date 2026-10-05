@@ -19,6 +19,7 @@
 		A7E1F0C12F00000100A1B2C3 /* VerseNative.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E1F0C02F00000100A1B2C3 /* VerseNative.swift */; };
 		B7E1F0012F00000100A1B2C3 /* VerseAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E1F0002F00000100A1B2C3 /* VerseAudio.swift */; };
 		B7E1F0032F00000100A1B2C3 /* VerseLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E1F0022F00000100A1B2C3 /* VerseLive.swift */; };
+		C7A5F0012F00000100A1B2C3 /* VerseAutoSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A5F0002F00000100A1B2C3 /* VerseAutoSync.swift */; };
 		B7E1F0052F00000100A1B2C3 /* VerseActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E1F0042F00000100A1B2C3 /* VerseActivityAttributes.swift */; };
 		B7E1F0062F00000100A1B2C3 /* VerseActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E1F0042F00000100A1B2C3 /* VerseActivityAttributes.swift */; };
 		B7E1F0082F00000100A1B2C3 /* VerseWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E1F0072F00000100A1B2C3 /* VerseWidget.swift */; };
@@ -40,6 +41,7 @@
 		A7E1F0C02F00000100A1B2C3 /* VerseNative.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerseNative.swift; sourceTree = "<group>"; };
 		B7E1F0002F00000100A1B2C3 /* VerseAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerseAudio.swift; sourceTree = "<group>"; };
 		B7E1F0022F00000100A1B2C3 /* VerseLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerseLive.swift; sourceTree = "<group>"; };
+		C7A5F0002F00000100A1B2C3 /* VerseAutoSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerseAutoSync.swift; sourceTree = "<group>"; };
 		B7E1F0042F00000100A1B2C3 /* VerseActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerseActivityAttributes.swift; sourceTree = "<group>"; };
 		B7E1F0072F00000100A1B2C3 /* VerseWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerseWidget.swift; sourceTree = "<group>"; };
 		B7E1F0092F00000100A1B2C3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -116,6 +118,7 @@
 				A7E1F0C02F00000100A1B2C3 /* VerseNative.swift */,
 				B7E1F0002F00000100A1B2C3 /* VerseAudio.swift */,
 				B7E1F0022F00000100A1B2C3 /* VerseLive.swift */,
+				C7A5F0002F00000100A1B2C3 /* VerseAutoSync.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -262,6 +265,7 @@
 				A7E1F0C12F00000100A1B2C3 /* VerseNative.swift in Sources */,
 				B7E1F0012F00000100A1B2C3 /* VerseAudio.swift in Sources */,
 				B7E1F0032F00000100A1B2C3 /* VerseLive.swift in Sources */,
+				C7A5F0012F00000100A1B2C3 /* VerseAutoSync.swift in Sources */,
 				B7E1F0052F00000100A1B2C3 /* VerseActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

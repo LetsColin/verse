@@ -76,12 +76,33 @@ export interface VerseNativePlugin {
 	writeText(o: { path: string; text: string }): Promise<void>;
 	readText(o: { path: string }): Promise<{ text?: string }>;
 	usage(): Promise<{ used: number; free: number }>;
+	/**
+	 * Auto-Sync: Song (Datei im App-Speicher) auf dem iPhone analysieren – Lautstärkeverlauf und, mit `speech`,
+	 * Wörter mit Zeiten aus der Spracherkennung von iOS (auf dem Gerät = Apple-Chip). Fortschritt über das Ereignis „autoSync“.
+	 */
+	autoSyncAnalyze(o: { path: string; lang: string; hints: string[]; onDeviceOnly: boolean; speech: boolean }): Promise<AutoSyncAnalysis>;
+	autoSyncCancel(): Promise<void>;
 	addListener(event: "state", fn: (s: NativeState) => void): Promise<PluginListenerHandle>;
 	addListener(event: "trackChange", fn: (e: { index: number; id: string }) => void): Promise<PluginListenerHandle>;
 	addListener(event: "ended", fn: (e: { index: number }) => void): Promise<PluginListenerHandle>;
 	addListener(event: "error", fn: (e: { index: number; id: string; message: string }) => void): Promise<PluginListenerHandle>;
 	addListener(event: "command", fn: () => void): Promise<PluginListenerHandle>;
 	addListener(event: "route", fn: (r: AudioRoute) => void): Promise<PluginListenerHandle>;
+	addListener(event: "autoSync", fn: (p: { phase: "load" | "speech"; frac: number }) => void): Promise<PluginListenerHandle>;
+}
+
+export interface AutoSyncAnalysis {
+	duration: number;
+	/** Werte pro Sekunde im Lautstärkeverlauf */
+	rate: number;
+	/** Lautstärkeverlauf 0–255 als Base64 */
+	env: string;
+	words: { t: string; s: number; d: number; c?: number }[];
+	/** ondevice = Apple-Chip, server = Apple-Server, none = ohne Spracherkennung */
+	engine: "ondevice" | "server" | "none";
+	speechError?: string;
+	chunks: number;
+	seconds: number;
 }
 
 const testMode = (() => {

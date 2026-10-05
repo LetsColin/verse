@@ -32,6 +32,25 @@ export const immersiveCoverAtom = flag("immersiveCover");
 /** Lyrics-Ansicht: Cover als Hintergrund */
 export const lyricsCoverBgAtom = flag("lyricsCoverBg");
 
+/** Auto-Sync auf dem iPhone: Lyrics Wort für Wort selbst erzeugen (Spracherkennung auf dem Apple-Chip) */
+export const autoSyncEnabledAtom = flag("autoSync");
+export interface AutoSyncPrefs {
+	/** Sprache des Gesangs für die Spracherkennung */
+	lang: "en-US" | "de-DE";
+	/** Nur auf dem iPhone erkennen (kein Apple-Server) */
+	onDeviceOnly: boolean;
+	/** Songtext online suchen (LRCLIB), wenn der Song noch keine Lyrics hat */
+	online: boolean;
+	/** Ergebnis auch an Verse am PC senden */
+	sendToPc: boolean;
+}
+export const autoSyncPrefsAtom = atomWithStorage<AutoSyncPrefs>(
+	"verse-m.autoSyncPrefs",
+	{ lang: "en-US", onDeviceOnly: true, online: true, sendToPc: true },
+	undefined,
+	opts,
+);
+
 export interface MobileEq {
 	enabled: boolean;
 	preset: string;
@@ -62,6 +81,8 @@ export const FEATURE_ATOMS = [
 	["liveActivityLevels", liveActivityLevelsAtom],
 	["immersiveCover", immersiveCoverAtom],
 	["lyricsCoverBg", lyricsCoverBgAtom],
+	["autoSync", autoSyncEnabledAtom],
+	["autoSyncPrefs", autoSyncPrefsAtom],
 	["eq", eqAtom],
 	["crossfade", crossfadeAtom],
 ] as const;

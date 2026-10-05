@@ -74,6 +74,8 @@ export const DEFAULT_SETTINGS: AutoSyncSettings = {
 export const asSettingsAtom = atomWithStorage<AutoSyncSettings>("verse.autosync.settings", DEFAULT_SETTINGS, undefined, opts);
 /** Umschalter „Verse | Auto-Sync“ oben in der Titelleiste */
 export const asShowSwitchAtom = atomWithStorage("verse.autosync.showSwitch", true, undefined, opts);
+/** Lyrics, die die iPhone-App mit Auto-Sync erzeugt hat, in die Bibliothek übernehmen */
+export const asPhoneImportAtom = atomWithStorage("verse.autosync.phoneImport", true, undefined, opts);
 /** Einzelne Einstellung als eigenes Atom (für Schalter in den Verse-Einstellungen) */
 export const asImportAtom = atom(
 	(get) => ({ ...DEFAULT_SETTINGS, ...get(asSettingsAtom) }).importToVerse,
