@@ -1,3 +1,4 @@
+import { goBack } from "../utils/app-switch.ts";
 import { ArrowLeftIcon, MagnifyingGlassIcon, PlayIcon, ShuffleIcon } from "@radix-ui/react-icons";
 import { Button, Flex, Spinner, Text, TextField } from "@radix-ui/themes";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -137,7 +138,7 @@ export const SmartPlaylistPage: FC = () => {
 		<div className="page-scroll" ref={scrollRef}>
 			<div className="page-container">
 				<Flex mt="4" mb="3">
-					<Button variant="soft" onClick={() => navigate(-1)}>
+					<Button variant="soft" onClick={() => goBack(navigate)}>
 						<ArrowLeftIcon />
 						{t("common.page.back", "Zurück")}
 					</Button>

@@ -94,6 +94,7 @@ import { softPauseEnabledAtom, softPauseMsAtom } from "../states/audioSettings.t
 import { songOfDayEnabledAtom } from "../utils/song-of-day.ts";
 import { eraInfoAtom, groupVersionsAtom } from "../utils/wrapped.ts";
 import { asImportAtom, asPhoneImportAtom, asShowSwitchAtom } from "../autosync/state.ts";
+import { settingsSwitchAtom } from "../utils/app-switch.ts";
 import { quizSwitchAtom } from "../utils/quiz.ts";
 import { milestonesEnabledAtom, milestoneToastsAtom } from "../utils/milestones.ts";
 import { MagnifyingGlassIcon } from "@radix-ui/react-icons";
@@ -798,6 +799,11 @@ const PersonalSettings: FC = () => {
 					label={t("personal.quizSwitch.label", "Song-Quiz oben in der Leiste")}
 					description={t("personal.quizSwitch.desc", "Zeigt das Song-Quiz als Knopf neben „Verse“ und „Auto-Sync“ oben in der Titelleiste.")}
 					configAtom={quizSwitchAtom}
+				/>
+				<SwitchRow
+					label={t("personal.settingsSwitch.label", "Einstellungen oben in der Leiste")}
+					description={t("personal.settingsSwitch.desc", "Zeigt die Einstellungen als Knopf neben „Verse“, „Auto-Sync“ und „Song-Quiz“ oben in der Titelleiste.")}
+					configAtom={settingsSwitchAtom}
 				/>
 			</Group>
 			<Group title={t("personal.milestones", "Meilensteine")}>

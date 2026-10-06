@@ -62,3 +62,15 @@
 		box-shadow: 0 0 0 4px var(--accent-a4);
 	}
 }
+
+/* schmale Fenster: Umschalter nach links rücken, damit er nicht über die Fenster-Knöpfe ragt */
+@media (max-width: 700px) {
+	.app-switch {
+		left: 64px;
+		transform: translate(0, calc(-50% + 14px));
+	}
+	.titlebar .app-switch button {
+		padding: 0 8px;
+		font-size: 11px;
+	}
+}

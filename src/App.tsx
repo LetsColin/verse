@@ -5,7 +5,7 @@ import { useAtomValue, useStore } from "jotai";
 import type { TFunction } from "i18next";
 import { type FC, lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { createHashRouter, Outlet, RouterProvider } from "react-router-dom";
+import { createHashRouter, Outlet, RouterProvider, useLocation } from "react-router-dom";
 import { ToastContainer, toast } from "react-toastify";
 import { NowPlayingBar } from "./components/NowPlayingBar.tsx";
 import { Spotlight } from "./components/Spotlight.tsx";
@@ -13,6 +13,7 @@ import { DiscordPresence } from "./contexts/DiscordPresence.tsx";
 import { PlayTracker } from "./contexts/PlayTracker.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { initAutoSync } from "./autosync/state.ts";
+import { trackPath } from "./utils/app-switch.ts";
 import { syncTTMLDB } from "./components/TTMLImportDialog.tsx";
 import { LocalMusicContext } from "./contexts/LocalMusicContext.tsx";
 import {
@@ -249,6 +250,8 @@ const AutoCoverContext: FC = () => {
 
 const RootLayout: FC = () => {
 	useEffect(() => initAutoSync(), []);
+	const location = useLocation();
+	trackPath(location.pathname);
 	const lyricOpened = useAtomValue(isLyricPageOpenedAtom);
 	const mode = useAtomValue(musicContextModeAtom);
 	const showStats = useAtomValue(showStatJSFrameAtom);

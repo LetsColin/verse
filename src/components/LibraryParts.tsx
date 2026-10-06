@@ -1,3 +1,4 @@
+import { goBack } from "../utils/app-switch.ts";
 import { ArrowLeftIcon, DotsHorizontalIcon, PlusIcon } from "@radix-ui/react-icons";
 import {
 	Button,
@@ -39,7 +40,7 @@ export const PageContainer: FC<PropsWithChildren<{ title?: ReactNode; back?: boo
 				{(title || back || actions) && (
 					<Flex align="center" gap="3" mt="4" mb="3" wrap="wrap">
 						{back && (
-							<Button variant="soft" onClick={() => navigate(-1)}>
+							<Button variant="soft" onClick={() => goBack(navigate)}>
 								<ArrowLeftIcon />
 								{t("common.page.back", "Zurück")}
 							</Button>

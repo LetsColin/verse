@@ -721,6 +721,8 @@ const en: Record<string, string> = {
 	"page.settings.softPause.duration": "Fade duration (milliseconds)",
 	"page.settings.softPause.durationDesc": "Default 400 ms. Shorter feels snappier, longer feels smoother.",
 	// Song-Quiz
+	"personal.settingsSwitch.label": "Settings in the top bar",
+	"personal.settingsSwitch.desc": "Shows the settings as a button next to “Verse”, “Auto-Sync” and “Song quiz” in the title bar.",
 	"personal.quizSwitch.label": "Song quiz in the top bar",
 	"personal.quizSwitch.desc": "Shows the song quiz as a button next to “Verse” and “Auto-Sync” in the title bar.",
 	"quiz.title": "Song Quiz",

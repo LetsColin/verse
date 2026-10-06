@@ -4,6 +4,7 @@ import { useAtomValue } from "jotai";
 import { type FC, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { asRunAtom, asShowSwitchAtom } from "../autosync/state.ts";
+import { settingsSwitchAtom } from "../utils/app-switch.ts";
 import { quizSwitchAtom } from "../utils/quiz.ts";
 import "./app-switch.css";
 
@@ -43,16 +44,18 @@ const Icon = ({ d }: { d: string }) => (
 /** Zuletzt besuchte Verse-Seite (zurück vom Auto-Sync) */
 let lastVersePath = "/";
 
-/** Umschalter „Verse | Auto-Sync | Song-Quiz“ – alles in einem Fenster */
+/** Umschalter „Verse | Auto-Sync | Song-Quiz | Einstellungen“ – alles in einem Fenster */
 const AppSwitch: FC = () => {
 	const show = useAtomValue(asShowSwitchAtom);
 	const showQuiz = useAtomValue(quizSwitchAtom);
+	const showSettings = useAtomValue(settingsSwitchAtom);
 	const run = useAtomValue(asRunAtom);
 	const location = useLocation();
 	const navigate = useNavigate();
 	const onAutoSync = location.pathname.startsWith("/autosync");
 	const onQuiz = showQuiz && location.pathname.startsWith("/quiz");
-	const onVerse = !onAutoSync && !onQuiz;
+	const onSettings = showSettings && location.pathname.startsWith("/settings");
+	const onVerse = !onAutoSync && !onQuiz && !onSettings;
 	useEffect(() => {
 		if (onVerse) lastVersePath = location.pathname + location.search;
 	}, [onVerse, location.pathname, location.search]);
@@ -81,6 +84,11 @@ const AppSwitch: FC = () => {
 			{showQuiz && (
 				<button type="button" className={classNames(onQuiz && "active")} onClick={() => !onQuiz && navigate("/quiz")} title="Songs am Anfang erkennen – Punkte sammeln">
 					Song-Quiz
+				</button>
+			)}
+			{showSettings && (
+				<button type="button" className={classNames(onSettings && "active")} onClick={() => !onSettings && navigate("/settings")}>
+					Einstellungen
 				</button>
 			)}
 		</div>

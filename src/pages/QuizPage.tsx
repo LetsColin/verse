@@ -1,3 +1,4 @@
+import { goBack } from "../utils/app-switch.ts";
 import { musicPlayingAtom, musicVolumeAtom, onPlayOrResumeAtom } from "@applemusic-like-lyrics/react-full";
 import { ArrowLeftIcon, ExternalLinkIcon, PlayIcon, ReloadIcon, SpeakerLoudIcon, TrackNextIcon } from "@radix-ui/react-icons";
 import { Badge, Box, Button, Card, Checkbox, Flex, Grid, Kbd, SegmentedControl, Select, Spinner, Text, TextField } from "@radix-ui/themes";
@@ -1048,7 +1049,7 @@ export const QuizPage: FC = () => {
 			<div className="page-container" style={{ maxWidth: 900 }}>
 				{phase === "setup" && (
 					<Flex mt="4" mb="2">
-						<Button variant="soft" onClick={() => navigate(-1)}>
+						<Button variant="soft" onClick={() => goBack(navigate)}>
 							<ArrowLeftIcon />
 							{t("common.page.back", "Zurück")}
 						</Button>

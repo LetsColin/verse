@@ -1,3 +1,4 @@
+import { goBack } from "../utils/app-switch.ts";
 import {
 	ArrowLeftIcon,
 	GearIcon,
@@ -333,7 +334,7 @@ export const PlaylistPage: FC = () => {
 		<div className="page-scroll" ref={scrollRef}>
 			<div className="page-container">
 				<Flex mt="4" mb="3">
-					<Button variant="soft" onClick={() => navigate(-1)}>
+					<Button variant="soft" onClick={() => goBack(navigate)}>
 						<ArrowLeftIcon />
 						{t("common.page.back", "Zurück")}
 					</Button>
