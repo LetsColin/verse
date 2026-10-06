@@ -223,4 +223,30 @@ function init(o) {
 	opts = { ...opts, ...o };
 }
 
-module.exports = { init, call, ensure, stop, restart, status: () => status, findUv, gpuPython };
+/**
+ * Genauigkeits-Test: Kopie eines Songs im Verse-Ordner anlegen, damit die erzeugte TTML nicht im Musikordner landet.
+ * Pfad und Änderungsdatum bleiben je Song gleich → der Zwischenspeicher von Auto-Sync gilt auch beim nächsten Test.
+ */
+function accuracyDir() {
+	return path.join(opts.stateDir, "accuracy");
+}
+function accuracyCopy(src, id) {
+	if (!/^[\w-]{1,64}$/.test(String(id)) || !path.isAbsolute(src)) throw new Error("Ungültige Angaben");
+	const from = fs.statSync(src);
+	if (!from.isFile()) throw new Error("Keine Datei");
+	const dir = path.join(accuracyDir(), String(id));
+	const dest = path.join(dir, path.basename(src));
+	const have = fs.existsSync(dest) ? fs.statSync(dest) : null;
+	if (!have || have.size !== from.size || Math.abs(have.mtimeMs - from.mtimeMs) > 1) {
+		fs.mkdirSync(dir, { recursive: true });
+		for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { force: true }); // alte Ergebnisse/Kopien
+		fs.copyFileSync(src, dest);
+		fs.utimesSync(dest, from.atime, from.mtime);
+	}
+	return dest;
+}
+function accuracyClear() {
+	fs.rmSync(accuracyDir(), { recursive: true, force: true });
+}
+
+module.exports = { init, call, ensure, stop, restart, status: () => status, findUv, gpuPython, accuracyCopy, accuracyClear };

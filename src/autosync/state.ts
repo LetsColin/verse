@@ -302,6 +302,30 @@ async function importToVerse(file: string, ttml: string) {
 	}
 }
 
+/**
+ * Lauf mit eigener Songliste für den Genauigkeits-Test: Fertige TTMLs gehen an `onDone` statt in die Bibliothek,
+ * die normale Liste, die Übersicht und die Meldungen bleiben unberührt.
+ */
+let quiet: { onDone: (file: string, ttml: string) => void; finish: () => void } | null = null;
+
+export async function runSongs(
+	todo: string[],
+	overrides: Record<string, [string, string]>,
+	onDone: (file: string, ttml: string) => void,
+): Promise<void> {
+	if (store.get(asRunAtom).running) throw new Error("Es läuft schon ein Durchgang");
+	if (!(await connect())) throw new Error("Auto-Sync ist nicht bereit");
+	return new Promise<void>((resolve, reject) => {
+		quiet = { onDone, finish: resolve };
+		store.set(asRunAtom, { ...IDLE_RUN, running: true, songs: todo.length, t0: Date.now(), status: "Genauigkeits-Test startet …" });
+		call("start", { todo, settings: settings(), text: "", overrides, exists: "overwrite", queue: null }).catch((e) => {
+			quiet = null;
+			patchRun({ running: false, status: "Bereit." });
+			reject(e);
+		});
+	});
+}
+
 function onEvent(ev: AutoSyncEvent) {
 	switch (ev.t) {
 		case "status":
@@ -337,10 +361,14 @@ function onEvent(ev: AutoSyncEvent) {
 				stage: "",
 				allFrac: overall({ ...run, songs: ev.total }, ev.n, 0),
 			});
-			setFileState(ev.file, { status: "läuft" });
+			if (!quiet) setFileState(ev.file, { status: "läuft" });
 			return;
 		}
 		case "done":
+			if (quiet) {
+				quiet.onDone(ev.file, ev.ttml);
+				return;
+			}
 			setFileState(ev.file, { status: "fertig", score: ev.score, ttml: ev.ttml });
 			importToVerse(ev.file, ev.ttml);
 			return;
@@ -351,6 +379,13 @@ function onEvent(ev: AutoSyncEvent) {
 			flushLog();
 			const cancelled = ev.cancelled;
 			const results: SongResult[] = ev.results.map(([file, status, rows, seconds, score]) => ({ file, status, rows, seconds, score }));
+			if (quiet) {
+				const q = quiet;
+				quiet = null;
+				patchRun({ running: false, cancelling: false, status: cancelled ? "Abgebrochen." : "Fertig.", detail: "", ...(cancelled ? {} : { songFrac: 1, allFrac: 1 }) });
+				q.finish();
+				return;
+			}
 			for (const r of results) if (r.status !== "fertig") setFileState(r.file, { status: r.status as never });
 			const run = store.get(asRunAtom);
 			patchRun({
@@ -377,6 +412,11 @@ function onEvent(ev: AutoSyncEvent) {
 		case "exit":
 			if (store.get(asRunAtom).running) {
 				patchRun({ running: false, cancelling: false, status: "Abgebrochen (Auto-Sync-Prozess beendet).", detail: "" });
+			}
+			if (quiet) {
+				const q = quiet;
+				quiet = null;
+				q.finish();
 			}
 			if (ev.error) say(`FEHLER: ${ev.error}\n`);
 			store.set(asInfoAtom, null);

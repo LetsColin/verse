@@ -93,6 +93,7 @@ import { lyricMaxFpsAtom } from "../utils/frame-limit.ts";
 import { softPauseEnabledAtom, softPauseMsAtom } from "../states/audioSettings.ts";
 import { songOfDayEnabledAtom } from "../utils/song-of-day.ts";
 import { eraInfoAtom, groupVersionsAtom } from "../utils/wrapped.ts";
+import { asAccuracyToolAtom } from "../autosync/accuracy.ts";
 import { asImportAtom, asPhoneImportAtom, asShowSwitchAtom } from "../autosync/state.ts";
 import { settingsSwitchAtom } from "../utils/app-switch.ts";
 import { quizSwitchAtom } from "../utils/quiz.ts";
@@ -846,6 +847,11 @@ const AutoSyncSettings: FC = () => (
 			label="Lyrics vom iPhone übernehmen"
 			description="Die iPhone-App kann mit Auto-Sync selbst Lyrics erzeugen (Spracherkennung auf dem Apple-Chip). Ist das an, landen sie auch hier beim Song."
 			configAtom={asPhoneImportAtom}
+		/>
+		<SwitchRow
+			label="Genauigkeits-Test anzeigen"
+			description="Auf der Auto-Sync-Seite eine Karte, die Auto-Sync gegen Lyrics von Menschen aus der AMLL-Datenbank misst."
+			configAtom={asAccuracyToolAtom}
 		/>
 	</Group>
 );

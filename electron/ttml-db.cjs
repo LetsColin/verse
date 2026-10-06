@@ -225,8 +225,38 @@ async function get(userData, file) {
 	}
 }
 
+const keyOf = (s) =>
+	String(s || "")
+		.toLowerCase()
+		.normalize("NFKD")
+		.replace(/[̀-ͯ]/g, "")
+		.replace(/\s*[([{].*?[)\]}]/g, " ")
+		.replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** Zu Bibliotheks-Songs die passende Lyrics-Datei der Datenbank finden (gleicher Titel, Künstler passt) */
+async function match(userData, songs) {
+	const index = await loadIndex(userData);
+	const byTitle = new Map();
+	for (const e of index) {
+		const k = keyOf(e.title);
+		if (k) (byTitle.get(k) ?? byTitle.set(k, []).get(k)).push(e);
+	}
+	const out = [];
+	for (const s of Array.isArray(songs) ? songs : []) {
+		const cands = byTitle.get(keyOf(s.title));
+		if (!cands) continue;
+		const artists = String(s.artist || "").split(/\s*(?:\/|,|;|&| x | feat\.? | ft\.? )\s*/i).map(keyOf).filter(Boolean);
+		const hit = cands.find((e) => {
+			const ea = keyOf(e.artist);
+			return !artists.length || artists.some((a) => ea.includes(a) || (ea && a.includes(ea)));
+		});
+		if (hit) out.push({ id: s.id, file: hit.file, title: hit.title, artist: hit.artist, author: hit.authorNames });
+	}
+	return out;
+}
+
 async function count(userData) {
 	return (await loadIndex(userData)).length;
 }
 
-module.exports = { sync, search, get, count, extractEntry };
+module.exports = { sync, search, get, count, match, extractEntry };

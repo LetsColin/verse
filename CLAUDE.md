@@ -44,6 +44,7 @@ Wichtige Entscheidungen:
 - Zwischenspeicher, Modelle und Trennmodelle liegen weiter unter `%LOCALAPPDATA%\TTML-AutoSync` (gemeinsam mit der alten App). Warteschlange (Fortsetzen nach Absturz) und Protokolle: `%APPDATA%\Verse\autosync`.
 - Testen ohne Verse: `scripts`-artiger Testclient, der einen TCP-Server öffnet und `bridge.py` mit `AUTOSYNC_PORT/AUTOSYNC_TOKEN` startet. Testsongs immer als **Kopie in einen Temp-Ordner** legen (Auto-Sync schreibt die TTML neben den Song).
 - Genauigkeit vergleichen: `autosync/compare_ttml.py alt.ttml neu.ttml` (Abweichung der Zeilen-/Wortanfänge).
+- **Genauigkeits-Test** (Karte „Genauigkeit prüfen“ auf der Auto-Sync-Seite, Schalter `asAccuracyToolAtom`): nimmt Bibliotheks-Songs, zu denen die AMLL-TTML-Datenbank Wort-für-Wort-Lyrics hat (`ttmldb:match`), erzeugt sie an einer Kopie (`%APPDATA%\Verseutosyncccuracy\<Song-ID>`, Pfad bleibt gleich → Zwischenspeicher gilt wieder) und vergleicht Wort für Wort (`src/autosync/accuracy-core.ts`, Tests `tests/accuracy-core.test.cjs`; Ablauf `accuracy.ts`, Lauf ohne Einfluss auf die Liste über `runSongs` in `state.ts`). Ergebnisse (Note = Anteil der Referenzwörter ≤ 250 ms) stehen mit den Einstellungen im Verlauf; „Bericht kopieren“ liefert Text. Geprüft nur mit einem synthetischen Sprach-Testsong (Windows-Sprachausgabe, Einzelwörter zusammengesetzt, exakte Zeiten): Note 88, Mitte 28 ms – für echten Gesang gibt es noch keine Messung. Bei unveröffentlichten Leaks gibt es meist keine Referenz.
 
 ## Bauen und Prüfen
 

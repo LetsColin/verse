@@ -43,3 +43,28 @@ test("Lyrics-Abgleich aktualisiert bestehende Texte, entfernt gelöschte und beh
 	commit = "new"; broken = false;
 	assert.equal((await api.sync(root)).status, "Skipped");
 });
+
+test("Songs der Bibliothek werden Lyrics der Datenbank zugeordnet (Titel gleich, Künstler passt)", async (t) => {
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "verse-match-test-"));
+	t.after(() => fs.rm(root, { recursive: true, force: true }));
+	await fs.mkdir(path.join(root, "ttml-db"), { recursive: true });
+	await fs.writeFile(
+		path.join(root, "ttml-db", "index.json"),
+		JSON.stringify([
+			{ file: "a.ttml", title: "Lucid Dreams", artist: "Juice WRLD", authorNames: "x" },
+			{ file: "b.ttml", title: "Lucid Dreams", artist: "Andere Band" },
+			{ file: "c.ttml", title: "Hate Me", artist: "Ellie Goulding, Juice WRLD" },
+		]),
+	);
+	const modulePath = path.resolve("electron/ttml-db.cjs"), localRequire = createRequire(modulePath);
+	const mod = { exports: {} };
+	vm.runInNewContext(await fs.readFile(modulePath, "utf8"), { require: (n) => (n === "electron" ? { net: {} } : localRequire(n)), module: mod, console });
+	const found = await mod.exports.match(root, [
+		{ id: "1", title: "Lucid Dreams (Forget Me)", artist: "Juice WRLD" },
+		{ id: "2", title: "lucid dreams", artist: "Andere Band" },
+		{ id: "3", title: "Hate Me", artist: "Juice WRLD & Ellie Goulding" },
+		{ id: "4", title: "Unbekannt", artist: "Juice WRLD" },
+		{ id: "5", title: "Hate Me", artist: "Jemand Ganz Anderes" },
+	]);
+	assert.equal(JSON.stringify(found.map((f) => [f.id, f.file])), JSON.stringify([["1", "a.ttml"], ["2", "b.ttml"], ["3", "c.ttml"]]));
+});

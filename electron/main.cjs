@@ -987,6 +987,8 @@ function registerIpc() {
 	handle("autosync:restart", () => autosync.restart().catch(() => autosync.status()));
 	handle("autosync:stop", () => autosync.stop());
 	handle("autosync:logDir", () => path.join(app.getPath("userData"), "autosync", "logs"));
+	handle("autosync:accuracyCopy", (_e, src, id) => autosync.accuracyCopy(String(src), String(id)));
+	handle("autosync:accuracyClear", () => autosync.accuracyClear());
 	handle("mobile:libraryChanged", () => mobileServer.libraryChanged());
 	handle("mobile:newPin", () => mobileServer.newPin());
 	handle("tailscale:status", (_e, port) => tailscale.status(Number(port) || 47800));
@@ -1008,6 +1010,7 @@ function registerIpc() {
 	handle("ttmldb:search", (_e, filters) => ttmlDb.search(app.getPath("userData"), filters));
 	handle("ttmldb:get", (_e, file) => ttmlDb.get(app.getPath("userData"), file));
 	handle("ttmldb:count", () => ttmlDb.count(app.getPath("userData")));
+	handle("ttmldb:match", (_e, songs) => ttmlDb.match(app.getPath("userData"), songs));
 }
 
 app.whenReady().then(() => {

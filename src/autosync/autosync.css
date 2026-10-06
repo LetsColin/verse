@@ -307,3 +307,129 @@
 	padding-left: 20px;
 	font-size: 13px;
 }
+
+/* Genauigkeit prüfen */
+.as-score {
+	display: inline-block;
+	min-width: 34px;
+	padding: 1px 8px;
+	border-radius: 999px;
+	font-weight: 700;
+	font-size: 12.5px;
+	text-align: center;
+	color: #fff;
+}
+.as-score.good {
+	background: #2fa84f;
+}
+.as-score.ok {
+	background: #d98a00;
+}
+.as-score.low {
+	background: #d9363e;
+}
+.as-acc-list {
+	max-height: 200px;
+	overflow-y: auto;
+	margin-top: 10px;
+	border: 1px solid var(--gray-a4);
+	border-radius: 10px;
+}
+.as-acc-row {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 10px;
+	padding: 6px 10px;
+	font-size: 13px;
+	cursor: default;
+}
+.as-acc-row:hover {
+	background: var(--hover);
+}
+.as-acc-name {
+	font-weight: 550;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.as-acc-sub {
+	font-size: 11.5px;
+	color: var(--gray-10);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.as-acc-meta {
+	font-size: 11.5px;
+	color: var(--gray-10);
+	white-space: nowrap;
+}
+.as-acc-result {
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid var(--gray-a4);
+}
+.as-acc-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+.as-acc-table th {
+	text-align: left;
+	font-size: 11.5px;
+	font-weight: 600;
+	color: var(--gray-10);
+	padding: 3px 6px;
+	cursor: help;
+}
+.as-acc-table td {
+	padding: 5px 6px;
+	border-top: 1px solid var(--gray-a3);
+	max-width: 0;
+}
+.as-acc-table td:first-child {
+	max-width: 190px;
+}
+.as-acc-table td:not(:first-child) {
+	white-space: nowrap;
+	max-width: none;
+}
+.as-acc-state.err {
+	color: var(--red-10);
+	white-space: normal !important;
+}
+.as-acc-total td {
+	font-weight: 700;
+	border-top: 2px solid var(--gray-a5);
+}
+.as-acc-history {
+	margin-top: 12px;
+	font-size: 13px;
+}
+.as-acc-history summary {
+	cursor: default;
+	color: var(--gray-11);
+	padding: 4px 0;
+}
+.as-acc-hrow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 6px 8px;
+	border: none;
+	border-radius: 8px;
+	background: none;
+	color: inherit;
+	text-align: left;
+	cursor: default;
+}
+.as-acc-hrow:hover,
+.as-acc-hrow.on {
+	background: var(--hover);
+}
+.as-acc-hlabel {
+	min-width: 0;
+	font-size: 12.5px;
+}

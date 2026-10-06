@@ -57,6 +57,8 @@ contextBridge.exposeInMainWorld("amll", {
 		restart: invoke("autosync:restart"),
 		stop: invoke("autosync:stop"),
 		logDir: invoke("autosync:logDir"),
+		accuracyCopy: invoke("autosync:accuracyCopy"),
+		accuracyClear: invoke("autosync:accuracyClear"),
 		onEvent: on("autosync:event"),
 	},
 	mobile: {
@@ -149,6 +151,7 @@ contextBridge.exposeInMainWorld("amll", {
 		search: invoke("ttmldb:search"),
 		get: invoke("ttmldb:get"),
 		count: invoke("ttmldb:count"),
+		match: invoke("ttmldb:match"),
 	},
 	cover: {
 		find: invoke("cover:find"),

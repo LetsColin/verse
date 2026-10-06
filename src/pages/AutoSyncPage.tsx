@@ -88,6 +88,7 @@ import {
 	start,
 	type SongResult,
 } from "../autosync/state.ts";
+import { AccuracyCard } from "../autosync/AccuracyCard.tsx";
 import "../autosync/autosync.css";
 
 const AUDIO_EXT = ["mp3", "flac", "wav", "m4a", "ogg", "opus", "aac"];
@@ -1050,6 +1051,7 @@ export const AutoSyncPage: FC = () => {
 				<div className="as-col">
 					<RunCard />
 					<SettingsCard />
+					<AccuracyCard />
 				</div>
 			</div>
 			<LogView />

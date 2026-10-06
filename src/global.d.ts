@@ -169,6 +169,9 @@ export interface AmllBridge {
 		restart(): Promise<AutoSyncWorkerStatus>;
 		stop(): Promise<void>;
 		logDir(): Promise<string>;
+		/** Genauigkeits-Test: Kopie eines Songs im Verse-Ordner (Pfad bleibt je Song gleich) */
+		accuracyCopy(src: string, id: string): Promise<string>;
+		accuracyClear(): Promise<void>;
 		onEvent(cb: (ev: AutoSyncEvent) => void): Unlisten;
 	};
 	mobile: {
@@ -259,6 +262,7 @@ export interface AmllBridge {
 		search(filters: { field: string; keyword: string }[]): Promise<TTMLSearchResult[]>;
 		get(file: string): Promise<string | null>;
 		count(): Promise<number>;
+		match(songs: { id: string; title: string; artist: string }[]): Promise<{ id: string; file: string; title: string; artist: string; author?: string }[]>;
 	};
 	cover: {
 		url(query: { title: string; artist: string; album?: string }): Promise<string | null>;
