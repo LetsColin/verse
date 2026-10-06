@@ -23,13 +23,15 @@ eigenen **iPhone-App** (Capacitor, native Swift-Teile). Der Nutzer hört vor all
 | Native iPhone-Teile | `ios/App/App/` (`VerseNative.swift` Player/Dateien, `VerseAudio.swift` Equalizer + Pegel, `VerseLive.swift` Live-Aktivität/Siri), Widget `ios/App/VerseWidget/` |
 | Gemeinsame Module PC + iPhone (ohne Datenbank) | `src/utils/*-core.ts` (`versions-core`, `eras-core`, `wrapped-core`, `quiz-core`), `src/components/Wrapped.tsx` |
 | Brücke PC ↔ iPhone | `src/contexts/MobileBridge.tsx` (Anfragen), `electron/mobile-server.cjs` (HTTP, `/api/call/<name>`), `src/mobile/connection.ts` (Auto-Verbinden) |
-| Auto-Sync (Wort-für-Wort-Lyrics erzeugen, früher eigene App „TTML Auto-Sync“) | Python in `autosync/` (`autosync.py` Rechenkern, `bridge.py` Arbeitsprozess, `gpu_setup.py`), Start/Verbindung `electron/autosync.cjs`, Oberfläche `src/pages/AutoSyncPage.tsx` + Zustand `src/autosync/state.ts`, Umschalter oben in `src/components/TitleBar.tsx` |
+| Auto-Sync (Wort-für-Wort-Lyrics erzeugen, früher eigene App „TTML Auto-Sync“) | Python in `autosync/` (`autosync.py` Rechenkern, `bridge.py` Arbeitsprozess, `gpu_setup.py`), Start/Verbindung `electron/autosync.cjs`, Oberfläche `src/pages/AutoSyncPage.tsx` + Zustand `src/autosync/state.ts`, Umschalter oben in `src/components/TitleBar.tsx` (Stil `app-switch.css`) |
+| Auto-Sync auf dem iPhone (ohne PC) | `ios/App/App/VerseAutoSync.swift` (Audio lesen, Lautstärkeverlauf, Spracherkennung von iOS – auf dem Gerät = Apple-Chip), Zuordnung + TTML in `src/utils/autosync-core.ts` (getestet in `tests/autosync-core.test.cjs`), Ablauf `src/mobile/autosync.ts`, Seite `src/mobile/views3.tsx`; Ergebnis geht über `/api/call/saveLyrics` an den PC (Schalter „Lyrics vom iPhone übernehmen“) |
 | Tests | `tests/` (`npm test`, Node-Tests für Server/Sicherheit), Selbsttest der iPhone-App: `scripts/ci-sim-test.sh`, `scripts/ci-mock-pc.cjs`, `src/mobile/ci-test.ts` |
 
 Wichtige Entscheidungen:
 - Die iPhone-App ist Capacitor 8 (SPM). Plugin `VerseNative` (Swift) ↔ `src/mobile/native.ts`; im Browser gibt es eine Nachbildung (`native-web.ts`, aktivierbar mit localStorage `verse-m.nativeTest=1`).
 - Verbindung: Tailscale (HTTPS). Der Handy-Server lauscht nur lokal; Zugriff von außen nur über `tailscale serve`. Schlüssel (Token) mindestens 24 Zeichen.
-- Daten vom PC zum Handy: Bibliothek über `library`, alles andere über `POST /api/call/<stats|milestones|songOfDay|quizPool|nowPlaying|control|wrapped|songInfo>`.
+- Daten vom PC zum Handy: Bibliothek über `library`, alles andere über `POST /api/call/<stats|milestones|songOfDay|quizPool|nowPlaying|control|wrapped|songInfo|saveLyrics>`.
+- Die Sicherheitsregel (CSP) steht in `index.html`. Der Lyrics-Hintergrund lädt das Cover per fetch von `blob:` – fehlt das in `connect-src`, bleibt der Player schwarz (Test: `tests/csp.test.cjs`).
 - Versionen eines Songs (OG, V2, Snippet …) werden über den Titel erkannt (`versions-core.ts`); Ära/Aufnahme-/Leak-Datum sind Song-Felder `era`, `recordedAt`, `leakedAt` (iPhone: `era`, `rec`, `leak`).
 
 ## Auto-Sync
