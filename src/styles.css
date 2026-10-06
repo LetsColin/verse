@@ -1117,31 +1117,6 @@ textarea {
 }
 
 /* ---------- Song-Quiz ---------- */
-.quiz-tile {
-	width: 130px;
-	aspect-ratio: 1;
-	border-radius: 12px;
-	background: linear-gradient(135deg, #6a3df0, #e93d82 60%, #ff8a3d);
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	color: #fff;
-	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
-	position: relative;
-	overflow: hidden;
-}
-.quiz-tile .q {
-	font-size: 64px;
-	font-weight: 800;
-	line-height: 1;
-	text-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
-}
-.quiz-tile .notes {
-	font-size: 18px;
-	opacity: 0.85;
-	letter-spacing: 6px;
-}
 .quiz-hero {
 	display: flex;
 	align-items: center;

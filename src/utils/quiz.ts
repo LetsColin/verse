@@ -11,7 +11,8 @@ export * from "./quiz-core.ts";
 // ---------------------------------------------------------------------------
 
 const opts = { getOnInit: true } as const;
-export const quizTileEnabledAtom = atomWithStorage("amll-clone.quiz.tile", true, undefined, opts);
+/** Song-Quiz als dritter Knopf im Umschalter oben („Verse | Auto-Sync | Song-Quiz“) */
+export const quizSwitchAtom = atomWithStorage("amll-clone.quiz.switch", true, undefined, opts);
 export const quizSetupAtom = atomWithStorage<QuizSetup>(
 	"amll-clone.quiz.setup",
 	{ source: "library", genre: 116, artist: "", related: false, difficulty: "medium", rounds: 10 },

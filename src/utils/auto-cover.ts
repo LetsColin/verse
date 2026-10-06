@@ -10,6 +10,8 @@ import { appStore } from "../store.ts";
 const opts = { getOnInit: true } as const;
 export const autoCoverEnabledAtom = atomWithStorage("amll-clone.autoCover", true, undefined, opts);
 export const autoCoverArtistFallbackAtom = atomWithStorage("amll-clone.autoCoverArtist", true, undefined, opts);
+/** Je Künstler 5–10 verschiedene Bilder abwechselnd statt immer demselben Foto */
+export const autoCoverMultiArtistAtom = atomWithStorage("amll-clone.autoCoverMulti", true, undefined, opts);
 
 export interface AutoCoverProgress {
 	running: boolean;
@@ -138,7 +140,14 @@ export async function generateCover(title: string, artist: string): Promise<Blob
 
 export async function fetchCoverForSong(song: Song, allowArtist = true) {
 	const found = await window.amll.cover
-		.find({ title: song.songName, artist: song.songArtists, album: song.songAlbum, allowArtist })
+		.find({
+			title: song.songName,
+			artist: song.songArtists,
+			album: song.songAlbum,
+			allowArtist,
+			multiArtist: appStore.get(autoCoverMultiArtistAtom),
+			seed: song.id,
+		})
 		.catch(() => null);
 	if (found) {
 		return {
@@ -165,14 +174,19 @@ let running: Promise<AutoCoverProgress> | null = null;
 export const isAutoCoverRunning = () => running !== null;
 
 /**
- * @param mode "missing" = nur Songs ohne Cover, "retry" = zusätzlich generierte Cover erneut im Internet suchen
+ * @param mode "missing" = nur Songs ohne Cover, "retry" = zusätzlich generierte Cover erneut im Internet suchen,
+ *             "reshuffle" = Songs mit Künstlerbild neu auf die verschiedenen Bilder des Künstlers verteilen
  */
-export function runAutoCover(mode: "missing" | "retry" = "missing"): Promise<AutoCoverProgress> {
+export function runAutoCover(mode: "missing" | "retry" | "reshuffle" = "missing"): Promise<AutoCoverProgress> {
 	if (running) return running;
 	running = (async () => {
 		const allowArtist = appStore.get(autoCoverArtistFallbackAtom);
 		const songs = await db.songs
-			.filter((s) => needsCover(s) || (mode === "retry" && (s.coverSource === "generated" || s.coverSource === "artist")))
+			.filter((s) =>
+				mode === "reshuffle"
+					? s.coverSource === "artist"
+					: needsCover(s) || (mode === "retry" && (s.coverSource === "generated" || s.coverSource === "artist")),
+			)
 			.toArray();
 		const progress: AutoCoverProgress = { running: true, done: 0, total: songs.length, found: 0, artist: 0, generated: 0 };
 		appStore.set(autoCoverProgressAtom, { ...progress });
@@ -184,10 +198,13 @@ export function runAutoCover(mode: "missing" | "retry" = "missing"): Promise<Aut
 					const fresh = await db.songs.get(song.id);
 					// inzwischen manuell gesetzt/gelöscht → überspringen
 					if (!fresh || (!needsCover(fresh) && mode === "missing")) continue;
+					if (mode === "reshuffle" && fresh.coverSource !== "artist") continue;
 					const result = await fetchCoverForSong(fresh, allowArtist);
+					// Neu verteilen: nur durch ein anderes Künstlerbild ersetzen (nie durch ein gefundenes/generiertes Cover)
+					if (mode === "reshuffle" && result.coverSource !== "artist") continue;
 					// Bei "retry" ein bereits vorhandenes Künstlerfoto nicht durch ein generiertes ersetzen
 					if (mode === "retry" && !needsCover(fresh) && result.coverSource === "generated") continue;
-					if (mode === "retry" && fresh.coverSource === "artist" && result.coverSource === "artist") continue;
+					if (mode === "retry" && fresh.coverSource === "artist" && result.coverSource === "artist" && result.coverUrl === fresh.coverUrl) continue;
 					await db.songs.update(song.id, { cover: result.cover, coverSource: result.coverSource, coverUrl: result.coverUrl, coverIsVideo: false });
 					if (result.coverSource === "generated") progress.generated++;
 					else if (result.coverSource === "artist") progress.artist++;

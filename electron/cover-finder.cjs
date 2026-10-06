@@ -1,4 +1,5 @@
-// Sucht passende Cover im Internet: Deezer (schnell, großzügiges Limit) → iTunes → Künstlerfoto.
+// Sucht passende Cover im Internet: Deezer (schnell, großzügiges Limit) → iTunes → Künstlerfoto
+// (je Künstler 5–10 verschiedene Bilder aus Deezer + Wikipedia, abwechselnd verwendet).
 // Läuft im Hauptprozess, damit keine CORS-Beschränkungen gelten.
 
 const { net } = require("electron");
@@ -121,6 +122,103 @@ async function findOnItunes(title, artist) {
 	return null;
 }
 
+const WIKI_UA = { "User-Agent": "Verse/1.1 (lokaler Musikplayer; Künstlerbilder)" };
+const PHOTO_MIN = 5; // mindestens so viele Bilder je Künstler (mit Album-Covern aufgefüllt)
+const PHOTO_MAX = 10;
+
+async function wikiJson(url) {
+	const res = await net.fetch(url, { headers: WIKI_UA });
+	if (!res.ok) throw new Error(`HTTP ${res.status}`);
+	return res.json();
+}
+
+/** Fotos der Wikipedia-Seite des Künstlers (frei lizenzierte Bilder, keine Logos/Unterschriften/Cover) */
+async function wikipediaPhotos(artist) {
+	const wanted = normalize(artist);
+	const found = await wikiJson(
+		`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(`${artist} musician`)}&srlimit=4&format=json`,
+	);
+	const hit = (found?.query?.search ?? []).find((r) => normalize(r.title) === wanted);
+	if (!hit) return [];
+	const title = encodeURIComponent(hit.title.replace(/ /g, "_"));
+	const summary = await wikiJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${title}`);
+	// nur Seiten über Musiker (nicht über gleichnamige Orte, Filme …)
+	if (summary?.type === "disambiguation" || !/rapper|singer|musician|band|dj\b|producer|songwriter|duo|group|vocalist|composer|artist/i.test(`${summary?.description ?? ""} ${summary?.extract ?? ""}`.slice(0, 400))) return [];
+	const media = await wikiJson(`https://en.wikipedia.org/api/rest_v1/page/media-list/${title}`);
+	const out = [];
+	for (const item of media?.items ?? []) {
+		if (item.type !== "image") continue;
+		const file = String(item.title || "").replace(/^File:/i, "");
+		if (!/\.(jpe?g|png|webp)$/i.test(file)) continue;
+		if (/signature|logo|icon|flag|map|chart|cover|album|single|poster|discography|stamp|grave|mausoleum|memorial/i.test(file)) continue;
+		out.push(`https://en.wikipedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=1000`);
+	}
+	return out;
+}
+
+/** Alben-Cover des Künstlers bei Deezer (zum Auffüllen, wenn es zu wenige Fotos gibt) */
+async function deezerAlbumCovers(artistId) {
+	const data = await deezer(`artist/${artistId}/albums?limit=30`);
+	const seen = new Set();
+	const out = [];
+	for (const a of data?.data ?? []) {
+		if (!a.cover_xl || /\/cover\/\//.test(a.cover_xl) || /remix|karaoke|tribute|instrumental|live/i.test(a.title)) continue;
+		const key = normalize(a.title);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(a.cover_xl);
+	}
+	return out;
+}
+
+const artistPicturesCache = new Map();
+
+/** 5–10 verschiedene Bilder eines Künstlers: Deezer-Foto + Wikipedia-Fotos (+ Alben-Cover, falls zu wenige) */
+function findArtistPictures(artist) {
+	const key = normalize(artist);
+	if (!artistPicturesCache.has(key)) {
+		const task = (async () => {
+			const main = await findArtistPicture(artist);
+			const urls = main ? [main.url] : [];
+			try {
+				for (const u of await wikipediaPhotos(artist)) if (urls.length < PHOTO_MAX && !urls.includes(u)) urls.push(u);
+			} catch (e) {
+				console.warn("Wikipedia-Fotos fehlgeschlagen:", e.message);
+			}
+			if (urls.length < PHOTO_MIN && main?.id) {
+				try {
+					for (const u of await deezerAlbumCovers(main.id)) if (urls.length < PHOTO_MIN && !urls.includes(u)) urls.push(u);
+				} catch (e) {
+					console.warn("Alben-Cover fehlgeschlagen:", e.message);
+				}
+			}
+			return urls.map((url) => ({ url, source: "artist", matched: { artist: main?.name ?? artist } }));
+		})();
+		artistPicturesCache.set(key, task);
+		// leere Ergebnisse (z. B. kein Netz) nicht merken
+		task.then((r) => r.length || artistPicturesCache.delete(key), () => artistPicturesCache.delete(key));
+	}
+	return artistPicturesCache.get(key);
+}
+
+function hashString(s) {
+	let h = 2166136261;
+	for (let i = 0; i < s.length; i++) {
+		h ^= s.charCodeAt(i);
+		h = Math.imul(h, 16777619);
+	}
+	return h >>> 0;
+}
+
+/** Eines der Bilder des Künstlers – je Song ein anderes (gleicher Song → gleiches Bild); die übrigen als Reserve */
+async function pickArtistPicture(artist, seed) {
+	const all = await findArtistPictures(artist);
+	if (!all.length) return null;
+	const start = hashString(String(seed)) % all.length;
+	const order = all.map((_, i) => all[(start + i) % all.length]);
+	return { ...order[0], fallbacks: order.slice(1).map((o) => o.url), count: all.length };
+}
+
 async function findArtistPicture(artist) {
 	const key = normalize(artist);
 	if (artistCache.has(key)) return artistCache.get(key);
@@ -128,7 +226,7 @@ async function findArtistPicture(artist) {
 	const hit = (data?.data ?? []).find((a) => artistMatches(artist, a.name));
 	// Deezer liefert für Künstler ohne Foto einen leeren Platzhalter (".../artist//...")
 	const url = hit?.picture_xl && !/\/artist\/\//.test(hit.picture_xl) ? hit.picture_xl : null;
-	const result = url ? { url, source: "artist", matched: { artist: hit.name } } : null;
+	const result = url ? { url, source: "artist", id: hit.id, name: hit.name, matched: { artist: hit.name } } : null;
 	artistCache.set(key, result);
 	return result;
 }
@@ -150,7 +248,7 @@ async function locateCover(q) {
 		if (q.album) steps.push(() => findAlbumOnDeezer(artist, q.album));
 		steps.push(() => findOnDeezer(cleanTitle, artist, q.album));
 		if (q.useItunes !== false) steps.push(() => findOnItunes(cleanTitle, artist));
-		if (q.allowArtist !== false) steps.push(() => findArtistPicture(artist));
+		if (q.allowArtist !== false) steps.push(() => (q.multiArtist ? pickArtistPicture(artist, q.seed ?? `${title}|${q.album ?? ""}`) : findArtistPicture(artist)));
 	} else {
 		steps.push(async () => {
 			const data = await deezer(`search?q=${encodeURIComponent(cleanTitle)}&limit=5`);
@@ -170,18 +268,21 @@ async function locateCover(q) {
 }
 
 /**
- * @param {{title: string, artist: string, album?: string, allowArtist?: boolean, useItunes?: boolean}} q
+ * @param {{title: string, artist: string, album?: string, allowArtist?: boolean, useItunes?: boolean, multiArtist?: boolean, seed?: string}} q
  */
 async function findCover(q) {
 	const found = await locateCover(q);
 	if (!found) return null;
-	try {
-		const img = await download(found.url);
-		return { ...img, url: found.url, source: found.source, matched: found.matched };
-	} catch (e) {
-		console.warn("Cover-Download fehlgeschlagen:", e.message);
-		return null;
+	// Bild laden; klappt es nicht (z. B. Wikipedia gerade nicht erreichbar), das nächste Bild des Künstlers nehmen
+	for (const url of [found.url, ...(found.fallbacks ?? [])].slice(0, 4)) {
+		try {
+			const img = await download(url);
+			return { ...img, url, source: found.source, matched: found.matched, count: found.count };
+		} catch (e) {
+			console.warn("Cover-Download fehlgeschlagen:", e.message);
+		}
 	}
+	return null;
 }
 
 const urlCache = new Map();

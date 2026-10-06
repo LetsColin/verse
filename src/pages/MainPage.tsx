@@ -13,7 +13,6 @@ import { spotlightOpenAtom, updateInfoAtom } from "../states/appAtoms.ts";
 import { SmartCover, useSmartName } from "./SmartPlaylistPage.tsx";
 import { SMART_KINDS } from "../utils/stats.ts";
 import { SongOfTheDay } from "../components/SongOfTheDay.tsx";
-import { quizTileEnabledAtom } from "../utils/quiz.ts";
 import { formatCombo, getBinding, localShortcutsEnabledAtom, shortcutOverridesAtom } from "../utils/shortcuts.ts";
 
 /** „Für dich“: intelligente Playlists + Rückblick */
@@ -22,7 +21,6 @@ const ForYouRow: FC = () => {
 	const navigate = useNavigate();
 	const smartName = useSmartName();
 	const songCount = useLiveQuery(() => db.songs.count(), []);
-	const quizTile = useAtomValue(quizTileEnabledAtom);
 	if (!songCount) return null;
 	return (
 		<Box mb="4">
@@ -52,17 +50,6 @@ const ForYouRow: FC = () => {
 						{t("stats.title", "Dein Rückblick")}
 					</Text>
 				</button>
-				{quizTile && (
-					<button type="button" className="smart-tile" onClick={() => navigate("/quiz")}>
-						<div className="quiz-tile">
-							<span className="q">?</span>
-							<span className="notes">♪ ♫</span>
-						</div>
-						<Text as="div" size="2" weight="bold" mt="2">
-							{t("quiz.title", "Song-Quiz")}
-						</Text>
-					</button>
-				)}
 				{SMART_KINDS.map((kind) => (
 					<button type="button" key={kind} className="smart-tile" onClick={() => navigate(`/smart/${kind}`)}>
 						<SmartCover kind={kind} size={130} />

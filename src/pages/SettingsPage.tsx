@@ -81,6 +81,7 @@ import { checkForUpdate } from "../utils/update.ts";
 import {
 	autoCoverArtistFallbackAtom,
 	autoCoverEnabledAtom,
+	autoCoverMultiArtistAtom,
 	autoCoverProgressAtom,
 	runAutoCover,
 } from "../utils/auto-cover.ts";
@@ -93,7 +94,7 @@ import { softPauseEnabledAtom, softPauseMsAtom } from "../states/audioSettings.t
 import { songOfDayEnabledAtom } from "../utils/song-of-day.ts";
 import { eraInfoAtom, groupVersionsAtom } from "../utils/wrapped.ts";
 import { asImportAtom, asPhoneImportAtom, asShowSwitchAtom } from "../autosync/state.ts";
-import { quizTileEnabledAtom } from "../utils/quiz.ts";
+import { quizSwitchAtom } from "../utils/quiz.ts";
 import { milestonesEnabledAtom, milestoneToastsAtom } from "../utils/milestones.ts";
 import { MagnifyingGlassIcon } from "@radix-ui/react-icons";
 import {
@@ -585,9 +586,20 @@ const AutoCoverSettings: FC = () => {
 				)}
 				configAtom={autoCoverArtistFallbackAtom}
 			/>
+			<SwitchRow
+				label={t("page.settings.autoCover.multi.label", "Mehrere Bilder je Künstler")}
+				description={t(
+					"page.settings.autoCover.multi.description",
+					"Statt immer desselben Fotos wechseln sich 5–10 Bilder des Künstlers ab (Foto von Deezer, Fotos von Wikipedia, bei Bedarf Album-Cover). Jeder Song bekommt eins davon.",
+				)}
+				configAtom={autoCoverMultiArtistAtom}
+			/>
 			<Flex gap="2" mt="2" align="center" wrap="wrap">
 				<Button variant="soft" disabled={progress.running} onClick={() => runAutoCover("missing")}>
 					{t("page.settings.autoCover.runNow", "Fehlende Cover jetzt suchen")}
+				</Button>
+				<Button variant="soft" disabled={progress.running} onClick={() => runAutoCover("reshuffle")}>
+					{t("page.settings.autoCover.reshuffle", "Künstlerbilder neu verteilen")}
 				</Button>
 				<Button variant="soft" disabled={progress.running} onClick={() => runAutoCover("retry")}>
 					{t("page.settings.autoCover.retry", "Erzeugte Cover & Künstlerfotos erneut im Internet suchen")}
@@ -783,9 +795,9 @@ const PersonalSettings: FC = () => {
 					configAtom={songOfDayEnabledAtom}
 				/>
 				<SwitchRow
-					label={t("personal.quizTile.label", "Song-Quiz-Kachel")}
-					description={t("personal.quizTile.desc", "Zeigt unter „Für dich“ eine Kachel für das Song-Quiz.")}
-					configAtom={quizTileEnabledAtom}
+					label={t("personal.quizSwitch.label", "Song-Quiz oben in der Leiste")}
+					description={t("personal.quizSwitch.desc", "Zeigt das Song-Quiz als Knopf neben „Verse“ und „Auto-Sync“ oben in der Titelleiste.")}
+					configAtom={quizSwitchAtom}
 				/>
 			</Group>
 			<Group title={t("personal.milestones", "Meilensteine")}>

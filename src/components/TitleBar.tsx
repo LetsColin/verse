@@ -4,6 +4,7 @@ import { useAtomValue } from "jotai";
 import { type FC, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { asRunAtom, asShowSwitchAtom } from "../autosync/state.ts";
+import { quizSwitchAtom } from "../utils/quiz.ts";
 import "./app-switch.css";
 
 /** Liefert true, wenn die Maus eine Weile nicht bewegt wurde (nur solange `active`) */
@@ -42,20 +43,23 @@ const Icon = ({ d }: { d: string }) => (
 /** Zuletzt besuchte Verse-Seite (zurück vom Auto-Sync) */
 let lastVersePath = "/";
 
-/** Umschalter „Verse | Auto-Sync“ – beide Apps in einem Fenster */
+/** Umschalter „Verse | Auto-Sync | Song-Quiz“ – alles in einem Fenster */
 const AppSwitch: FC = () => {
 	const show = useAtomValue(asShowSwitchAtom);
+	const showQuiz = useAtomValue(quizSwitchAtom);
 	const run = useAtomValue(asRunAtom);
 	const location = useLocation();
 	const navigate = useNavigate();
 	const onAutoSync = location.pathname.startsWith("/autosync");
+	const onQuiz = showQuiz && location.pathname.startsWith("/quiz");
+	const onVerse = !onAutoSync && !onQuiz;
 	useEffect(() => {
-		if (!onAutoSync) lastVersePath = location.pathname + location.search;
-	}, [onAutoSync, location.pathname, location.search]);
+		if (onVerse) lastVersePath = location.pathname + location.search;
+	}, [onVerse, location.pathname, location.search]);
 	if (!show) return null;
 	return (
 		<div className="app-switch" onDoubleClick={(e) => e.stopPropagation()}>
-			<button type="button" className={classNames(!onAutoSync && "active")} onClick={() => onAutoSync && navigate(lastVersePath)}>
+			<button type="button" className={classNames(onVerse && "active")} onClick={() => !onVerse && navigate(lastVersePath)}>
 				Verse
 			</button>
 			<button
@@ -74,6 +78,11 @@ const AppSwitch: FC = () => {
 						</span>
 					))}
 			</button>
+			{showQuiz && (
+				<button type="button" className={classNames(onQuiz && "active")} onClick={() => !onQuiz && navigate("/quiz")} title="Songs am Anfang erkennen – Punkte sammeln">
+					Song-Quiz
+				</button>
+			)}
 		</div>
 	);
 };

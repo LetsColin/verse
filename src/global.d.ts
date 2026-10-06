@@ -268,12 +268,17 @@ export interface AmllBridge {
 			album?: string;
 			allowArtist?: boolean;
 			useItunes?: boolean;
+			/** Künstlerbild aus 5–10 Bildern wählen (je `seed` ein anderes) */
+			multiArtist?: boolean;
+			seed?: string;
 		}): Promise<{
 			data: Uint8Array;
 			mime: string;
 			url: string;
 			source: "deezer" | "itunes" | "artist";
 			matched: { title?: string; artist?: string; album?: string };
+			/** Anzahl Bilder des Künstlers (nur bei Künstlerbildern) */
+			count?: number;
 		} | null>;
 	};
 	discord: {
