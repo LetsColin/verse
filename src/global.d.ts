@@ -138,6 +138,10 @@ export interface AmllBridge {
 		readMetadata(path: string): Promise<MusicMetadata>;
 		scanFolder(path: string): Promise<{ path: string; mtime: number }[]>;
 		onScanProgress(cb: (folder: string, count: number) => void): Unlisten;
+		/** Ordner beobachten (ersetzt die bisherige Liste); gibt die Zahl der beobachteten Ordner zurück */
+		watch(folders: string[]): Promise<number>;
+		/** Neue/geänderte Audiodateien in einem beobachteten Ordner (erst nach einer Ruhepause) */
+		onFolderChanged(cb: (folder: string) => void): Unlisten;
 		transcode(path: string): Promise<string>;
 		mediaUrl(path: string): string;
 	};

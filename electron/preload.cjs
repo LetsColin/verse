@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld("amll", {
 		readMetadata: invoke("music:readMetadata"),
 		scanFolder: invoke("music:scanFolder"),
 		onScanProgress: on("music:scanProgress"),
+		watch: invoke("music:watch"),
+		onFolderChanged: on("music:folderChanged"),
 		transcode: invoke("music:transcode"),
 		mediaUrl: (filePath) => `amll-media://local/?p=${encodeURIComponent(filePath)}`,
 	},

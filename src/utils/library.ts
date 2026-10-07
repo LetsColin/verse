@@ -157,6 +157,8 @@ export async function unlinkFolder(playlistId: number, folder: string) {
 export async function refreshPlaylist(
 	playlistId: number,
 	onProgress?: (count: number) => void,
+	/** false = Songs, deren Datei fehlt, bleiben (für das automatische Aktualisieren: ein nicht erreichbares Laufwerk soll nichts leeren) */
+	removeMissing = true,
 ) {
 	const playlist = await db.playlists.get(playlistId);
 	if (!playlist) throw new Error("Playlist nicht gefunden");
@@ -178,8 +180,10 @@ export async function refreshPlaylist(
 			if (song.sourceFolder !== folder) continue;
 			const file = fileMap.get(song.id);
 			if (!file) {
-				removeIds.add(song.id);
-				removed++;
+				if (removeMissing) {
+					removeIds.add(song.id);
+					removed++;
+				}
 			} else if (song.mtime && file.mtime && Math.abs(file.mtime - song.mtime) > 1) {
 				try {
 					const meta = await window.amll.music.readMetadata(file.path);

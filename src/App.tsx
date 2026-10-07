@@ -14,6 +14,7 @@ import { PlayTracker } from "./contexts/PlayTracker.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { initAutoSync } from "./autosync/state.ts";
 import { trackPath } from "./utils/app-switch.ts";
+import { FolderWatcher } from "./contexts/FolderWatcher.tsx";
 import { syncTTMLDB } from "./components/TTMLImportDialog.tsx";
 import { LocalMusicContext } from "./contexts/LocalMusicContext.tsx";
 import {
@@ -279,6 +280,7 @@ const RootLayout: FC = () => {
 			<OpenWithContext />
 			<MilestoneWatcher />
 			<MobileBridge />
+			<FolderWatcher />
 			<ThemeManager />
 			<TaskbarLyricBridge />
 			<StartupTasks />

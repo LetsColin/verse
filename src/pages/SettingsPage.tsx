@@ -94,6 +94,7 @@ import { softPauseEnabledAtom, softPauseMsAtom } from "../states/audioSettings.t
 import { songOfDayEnabledAtom } from "../utils/song-of-day.ts";
 import { eraInfoAtom, groupVersionsAtom } from "../utils/wrapped.ts";
 import { asAccuracyToolAtom } from "../autosync/accuracy.ts";
+import { autoWatchFoldersAtom } from "../utils/folder-watch.ts";
 import { asImportAtom, asPhoneImportAtom, asShowSwitchAtom } from "../autosync/state.ts";
 import { settingsSwitchAtom } from "../utils/app-switch.ts";
 import { quizSwitchAtom } from "../utils/quiz.ts";
@@ -860,6 +861,16 @@ const AutoSyncSettings: FC = () => (
 // Versionen & Ären
 // ---------------------------------------------------------------------------
 
+const FolderWatchSettings: FC = () => (
+	<Group title="Ordner">
+		<SwitchRow
+			label="Verknüpfte Ordner automatisch aktualisieren"
+			description="Neue Musikdateien in einem mit einer Playlist verknüpften Ordner werden von selbst hinzugefügt – auch solche, die dazukamen, während Verse geschlossen war. Es wird nie etwas entfernt."
+			configAtom={autoWatchFoldersAtom}
+		/>
+	</Group>
+);
+
 const VersionEraSettings: FC = () => (
 	<Group title="Versionen & Ären">
 		<SwitchRow
@@ -1362,6 +1373,7 @@ const CATEGORY_CONTENT: Record<CategoryId, FC> = {
 	personal: PersonalSettings,
 	library: () => (
 		<>
+			<FolderWatchSettings />
 			<VersionEraSettings />
 			<AutoCoverSettings />
 			<LyricsDbSettings />

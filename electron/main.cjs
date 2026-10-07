@@ -34,6 +34,7 @@ const quizSource = require("./quiz-source.cjs");
 const mobileServer = require("./mobile-server.cjs");
 const tailscale = require("./tailscale.cjs");
 const autosync = require("./autosync.cjs");
+const { createFolderWatcher } = require("./folder-watch.cjs");
 const { createTranscoder } = require("./transcode.cjs");
 const { trustedSender, extensionPath, mediaFilePath } = require("./security.cjs");
 const { createExtensionTrust, digest } = require("./extension-trust.cjs");
@@ -265,6 +266,8 @@ function mobileStatus() {
 	}
 	return { running: mobileServer.running(), clients: mobileServer.clients(), lanAddresses: lanUrls };
 }
+
+let folderWatcher = null;
 
 function send(channel, ...args) {
 	if (mainWindow && !mainWindow.isDestroyed()) {
@@ -663,6 +666,9 @@ function registerIpc() {
 		scanFolder(folder, (count) => e.sender.send("music:scanProgress", folder, count)),
 	);
 	handle("music:transcode", (_e, p) => transcode(p));
+	// Verknüpfte Ordner beobachten: bei neuen Audiodateien meldet der Hauptprozess den Ordner an das Fenster
+	folderWatcher ??= createFolderWatcher({ onChange: (folder) => send("music:folderChanged", folder) });
+	handle("music:watch", (_e, folders) => folderWatcher.set(folders));
 
 	handle("shell:openPath", (_e, p) => shell.openPath(p));
 	handle("shell:showItem", (_e, p) => shell.showItemInFolder(p));
@@ -1038,6 +1044,7 @@ app.whenReady().then(() => {
 });
 
 app.on("will-quit", () => {
+	folderWatcher?.stop();
 	autosync.stop();
 	mobileServer.stop();
 	globalShortcut.unregisterAll();
